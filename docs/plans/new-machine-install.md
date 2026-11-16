@@ -4,6 +4,27 @@ Status: implementation brief; coordinator ownership accepted on 2026-10-28.
 Two desktop behavior decisions remain open. Runtime implementation evidence:
 NOT VERIFIED. This foundation does not implement the requirements below.
 
+## Current milestone: owner installers first (2026-11-15)
+
+The immediate deliverable is an unattended owner entrypoint in Appdots and
+Hyprdots, plus unattended Wikinotes and theme-vault registration. The calling
+contract is `./install.sh --non-interactive`, with read-only `--check`, private
+logs, and failure exit codes. Each repository documents its prerequisites and
+coverage in `INSTALL.md`. Registration-only doctors do not verify themes or
+personal data. Existing bootstrap/sync implementations remain the owners.
+
+The owner installers are implemented with isolated fixture coverage. They do
+not establish complete new-machine reproduction. Setupdots' non-interactive
+Linux gate remains until its supported full OS update/reboot workflow and
+calls to these entrypoints are implemented and tested. Do not simply switch
+the manifest and remove the gate: mode arguments, preflight, logs, interruptions,
+and the prerequisite boundary need coordinator fixtures and a fresh VM run.
+
+Personal-file transfer and browser bookmark import are deferred to a separate
+future project milestone. No restore launcher or bookmark automation is part
+of this deliverable. Earlier notes below describe possible future direction,
+not authorization to add restoration to the current execution path.
+
 ## Outcome and inputs
 
 A fresh Omarchy Quattro desktop can be configured through one Setupdots entry
