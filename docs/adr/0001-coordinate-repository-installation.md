@@ -2,6 +2,18 @@
 
 Status: accepted. Decision and record date: 2026-10-28.
 
+Amended 2026-10-29 by [ADR-0002](0002-own-initial-preferences.md): Setupdots owns
+one-time initial preferences. That decision supersedes the original allocation
+of initial appearance to Hyprdots and resolves its lifecycle question. The
+original decision below is retained as history; its other boundaries still apply.
+
+Amended 2026-11-02 by user direction: Setupdots coordinates macOS as well as
+Omarchy Linux. Appdots and Wikinotes are required on both; Hyprdots, Agentdots,
+and the editable theme vault are selectable only on Omarchy Linux. The platform
+filter must exclude those Linux-only rows on macOS before cloning or running
+them. The implementation brief records the platform contract and verification
+criteria.
+
 ## Context
 
 The personal repositories each own a distinct part of the workstation and
@@ -18,18 +30,19 @@ system `install` command.
 
 ## Decision
 
-Setupdots owns coordination starting from an already installed Omarchy Quattro
-system. The initial implementation targets Omarchy only; Appdots' independent
-macOS support does not make Setupdots a macOS installer.
+Setupdots owns coordination for macOS and an already installed Omarchy Quattro
+system. Appdots and Wikinotes run on both supported targets. Omarchy update and
+initial desktop-preference stages run only on Omarchy Linux. The coordinator
+fails closed on unknown platforms.
 
 | Repository | Owns | Boundary with Setupdots |
 | --- | --- | --- |
-| **setupdots** | Build selection, cross-repository preflight, base-update stage, checkout acquisition, ordering, retry/resume, and overall diagnostics. | Calls owning commands and reports their results. |
+| **setupdots** | Platform-aware build selection, cross-repository preflight, Omarchy base-update stage, checkout acquisition, ordering, retry/resume, and overall diagnostics. | Runs on macOS or Omarchy Linux; calls owning commands, filters Linux-only components before acquisition on macOS, and reports results. |
 | **appdots** | Application configs, shell, application packages, and local Git identity setup for its supported operating systems. | Keeps standalone bootstrap safe and exposes its own checks. |
-| **hyprdots** | Hyprland, Omarchy shell, desktop packages and defaults, Omarchy font intent, desktop hardware integration, and pinned plugins/themes. | Installs its own desktop layer; does not coordinate unrelated repositories. |
-| **agentdots** | Global agent instructions, portable skills, target installation, and their diagnostics. | Keeps first installation and convergence in its own commands. |
-| **wikinotes** | Notes, snippets, search helpers, and registration of its working checkout. | Optional registration; no notes or personal content copied into Setupdots. |
-| **omarchy-theme-vault** | Editable personal theme content and wallpaper assets; registration of its working checkout. | Optional editable checkout. Hyprdots owns installation of pinned theme sources. |
+| **hyprdots** | Hyprland, Omarchy shell, desktop packages and defaults, Omarchy font intent, desktop hardware integration, and pinned plugins/themes. | Optional Omarchy Linux component; installs its own desktop layer and does not coordinate unrelated repositories. |
+| **agentdots** | Global agent instructions, portable skills, target installation, and their diagnostics. | Optional Omarchy Linux selection; keeps first installation and convergence in its own commands. |
+| **wikinotes** | Notes, snippets, search helpers, and registration of its working checkout. | Required on both supported targets; no notes or personal content copied into Setupdots. |
+| **omarchy-theme-vault** | Editable personal theme content and wallpaper assets; registration of its working checkout. | Optional Omarchy Linux checkout. Hyprdots owns installation of pinned theme sources. |
 | **cyberdots** | Optional, removable security and situational-awareness tooling. | Reserved for a later explicit opt-in integration, outside the initial selection. |
 
 The table defines ownership. The current commands live in the
@@ -54,8 +67,10 @@ Its doctor delegates directly to selected component doctors and excludes
 Setupdots itself, avoiding recursion through `home-doctor`.
 
 Theme and plugin acquisition stays in Hyprdots. Preserve its real community
-theme checkouts, linked vault themes, source pins, and existing lifecycle.
-The optional editable vault clone is not a second installed-theme system.
+theme checkouts, linked vault themes, source pins, and existing lifecycle. The
+optional editable vault clone is not a second installed-theme system. In the
+Setupdots selector, “omarchy-themes” means the `omarchy-theme-vault` checkout;
+pinned theme installation remains part of selecting Hyprdots.
 
 Personal data, credentials, browser state, and restore payloads never become
 repository inputs or outputs. An external private launcher may invoke

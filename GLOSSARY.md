@@ -4,8 +4,17 @@
 own installation and verification entry points.
 
 **Build selection**: the desired components for a new machine. The repository
-manifest supplies defaults; explicit choices determine the components required
-for a particular run.
+manifest requires Appdots and Wikinotes on every supported target; explicit
+choices add eligible optional components for a particular run.
+
+**Supported platform**: macOS or Omarchy Linux. The manifest may mark a
+component `all` (both targets) or `linux` (Omarchy Linux only); unknown
+platforms fail closed before repository acquisition or execution.
+
+**Install mode**: how the optional build selection is supplied. Guided mode lets
+the user choose eligible optional repositories in the terminal; non-interactive
+mode requires supplied choices and does not prompt. Both use the same required
+components and installation stages.
 
 **Installed repository registry**: `~/.dotfiles-env.sh`, populated by the owning
 repositories to record their installed locations and directory aliases. It is
@@ -14,8 +23,14 @@ an observed machine result, separate from the build selection.
 **Stage**: a named step with prerequisites, an owning command, and an observable
 success condition, such as completing the base update or installing Appdots.
 
+**Initial preference**: a starting choice applied by Setupdots during explicitly
+requested initialization, such as the first selected theme. Later user changes
+are allowed; it is not an ongoing desired-state requirement.
+
 **Run record**: local progress information used to explain or resume a run.
 It is not a configuration source or a substitute for verifying current state.
+A completed initial-preference record proves only that initialization was
+verified at that time; it does not make a later choice drift.
 
 Theme ownership terms remain defined in
 [Hyprdots' glossary](https://github.com/ChazBeaver/hyprdots/blob/main/GLOSSARY.md).

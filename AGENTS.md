@@ -11,6 +11,10 @@ by Agentdots; this file adds only Setupdots-specific rules.
 - Extend the owning repository's installer for its packages, configuration,
   backups, registration, and diagnostics. Setupdots invokes those entry points;
   it does not copy their implementation or repair their files directly.
+- Setupdots owns one-time initial preferences, including the first theme choice.
+  Apply them through existing owner commands after installation, following
+  [ADR-0002](docs/adr/0002-own-initial-preferences.md). Keep theme pins, staging,
+  activation checks, and ongoing configuration in their existing owners.
 - Read [the implementation brief](docs/plans/new-machine-install.md) before
   implementing the new-machine workflow. Keep accepted requirements separate
   from open decisions and proposed designs.
@@ -24,15 +28,19 @@ by Agentdots; this file adds only Setupdots-specific rules.
 
 ## Implementation rules
 
-- Start from an installed Omarchy system. Keep OS installation, personal-data
-  restoration, firmware flashing, and routine maintenance outside this
-  coordinator's execution path.
+- Support only macOS and Omarchy Linux; fail closed on unknown platforms. On
+  Linux, start from an installed Omarchy system. Keep OS installation,
+  personal-data restoration, firmware flashing, and routine maintenance outside
+  this coordinator's execution path.
 - Treat manifests as data. Validate repository names, sources, and script
   paths; use argument arrays. Never source a manifest or execute it with `eval`.
 - Reuse existing checkouts without implicit pulls, resets, branch changes, or
   overwrites. Detect unexpected origins and explain how to resolve them.
 - Store run records outside Git, under the user's state directory. Revalidate
-  their postconditions on retry; a recorded success is not current proof.
+  ongoing component postconditions on retry; a recorded success is not current
+  proof. Completed initial preferences record past initialization, not settings
+  to enforce forever. Preserve subsequent choices and require explicit intent
+  to initialize or reapply; missing records alone do not prove a fresh machine.
 - Propagate failures. A missing required component, deferred activation, or
   failed doctor cannot become an overall success. Optional skips must be
   visible, and selecting an optional component makes its installation required
@@ -45,7 +53,10 @@ by Agentdots; this file adds only Setupdots-specific rules.
 
 ## Verification
 
-This foundation has no executable installer, `test.sh`, or `doctor.sh` yet.
+Run `./test.sh` for coordinator changes. Both targets use unattended owner
+entrypoints after selection. Linux requires the manual OS-update checkpoint
+and explicit `--system-ready` acknowledgement; readiness checks still run. Do not run a real installation or update on the working machine
+for verification.
 For documentation and manifest changes, check relative links, manifest rows
 against the contract and available checkouts, the relative `CLAUDE.md` symlink,
 and whitespace. Do not report missing future scripts as passing checks.
