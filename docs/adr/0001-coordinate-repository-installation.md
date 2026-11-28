@@ -14,6 +14,15 @@ filter must exclude those Linux-only rows on macOS before cloning or running
 them. The implementation brief records the platform contract and verification
 criteria.
 
+Amended 2026-11-24 by user direction: non-interactive installation automatically
+includes Hyprdots, Agentdots, and the editable theme vault on detected Omarchy
+Quattro. No explicit selection is needed for the full Omarchy build. Guided
+selection and explicit lists can still choose a smaller build; Appdots and
+Wikinotes remain mandatory. This supersedes the earlier requirement to opt in
+to each Linux-only component. macOS exclusion and repository ownership remain
+unchanged. The manifest contract defines `required`, `default`, and `optional`
+selection policies so future opt-in integrations are not enabled implicitly.
+
 ## Context
 
 The personal repositories each own a distinct part of the workstation and

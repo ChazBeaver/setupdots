@@ -3,18 +3,19 @@
 **Component**: an owning repository selected for a setup, invoked through its
 own installation and verification entry points.
 
-**Build selection**: the desired components for a new machine. The repository
-manifest requires Appdots and Wikinotes on every supported target; explicit
-choices add eligible optional components for a particular run.
+**Build selection**: the desired components for a new machine, combining
+mandatory components with eligible defaults or the user's explicit choices.
+
+**Platform default**: an eligible component included automatically in an
+unattended build unless the user supplies a different selection.
 
 **Supported platform**: macOS or Omarchy Linux. The manifest may mark a
 component `all` (both targets) or `linux` (Omarchy Linux only); unknown
 platforms fail closed before repository acquisition or execution.
 
-**Install mode**: how the optional build selection is supplied. Guided mode lets
-the user choose eligible optional repositories in the terminal; non-interactive
-mode requires supplied choices and does not prompt. Both use the same required
-components and installation stages.
+**Install mode**: how the build selection is supplied. Guided mode asks the user
+to choose eligible non-required components; non-interactive mode uses platform
+defaults or supplied choices without prompting.
 
 **Installed repository registry**: `~/.dotfiles-env.sh`, populated by the owning
 repositories to record their installed locations and directory aliases. It is

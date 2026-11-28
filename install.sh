@@ -9,7 +9,7 @@ while (($#)); do
     --system-ready) system_ready=true ;;
     --guided|--non-interactive) mode="$1"; args+=("$1") ;;
     --select) (($# >= 2)) || { echo 'Missing --select value' >&2; exit 2; }; args+=("$1" "$2"); shift ;;
-    --help) printf '%s\n' 'Usage: ./install.sh --guided|--non-interactive [--select repo,repo] [--initialize] [--system-ready]' 'On Linux, complete ./prepare-system.sh in a terminal, reboot if required, then acknowledge preparation with --system-ready.'; exit 0 ;;
+    --help) printf '%s\n' 'Usage: ./install.sh --guided|--non-interactive [--select repo,repo] [--initialize] [--system-ready]' 'Without --select, unattended mode includes required and platform-default repositories.' 'On Linux, complete ./prepare-system.sh in a terminal, reboot if required, then acknowledge preparation with --system-ready.'; exit 0 ;;
     *) printf 'Unknown option: %s\n' "$1" >&2; exit 2 ;;
   esac
   shift

@@ -14,7 +14,7 @@ On Linux, first complete the supported update in a terminal:
 ```bash
 ./prepare-system.sh
 # Reboot or restart the desktop if requested, then:
-./install.sh --non-interactive --system-ready --select hyprdots,agentdots,omarchy-theme-vault --initialize
+./install.sh --non-interactive --system-ready --initialize
 ```
 
 `prepare-system.sh` calls `omarchy update`, keeps its normal terminal prompts,
@@ -31,6 +31,10 @@ Omarchy reboot marker, running kernel, and replaced Hyprland executable before
 acquisition or installation. These checks use cached package databases; they do
 not prove remote freshness or replace completion of the full update.
 
+On detected Omarchy Quattro, non-interactive mode automatically includes
+Appdots, Wikinotes, Hyprdots, Agentdots, and the editable theme vault. No
+`--select` list is needed for the full build. Linux without Omarchy is rejected.
+
 Use `--guided --system-ready` for terminal repository selection. Guided mode
 asks only which optional repositories to install; owner installation then uses
 the same unattended path. Appdots and Wikinotes are always included. On macOS,
@@ -38,9 +42,11 @@ run `./install.sh --non-interactive` or `--guided`; all Linux-only components an
 OS preparation are skipped. Homebrew, Python 3, zsh, and non-interactive cask
 privileges must be prepared as documented by Appdots.
 
-For a read-only preview, use `./plan.sh --non-interactive --select hyprdots,agentdots`
-or `./plan.sh --guided`. Omit `--select` for the required components only. Add
-`--initialize` to installation only when explicitly initializing Jellyfish and
+For a read-only preview, use `./plan.sh --non-interactive` or `./plan.sh --guided`.
+An explicit `--select` list replaces the platform defaults while always keeping
+Appdots and Wikinotes: for example, `--select hyprdots` adds only Hyprdots, and
+`--select appdots,wikinotes` requests only the required pair. Empty lists are
+rejected. Add `--initialize` to installation only when explicitly initializing Jellyfish and
 gapless/borderless appearance with Hyprdots selected. Later choices survive reruns.
 
 All selected checkouts and owner `--check` entrypoints are checked before any
@@ -89,8 +95,8 @@ leave system/user overrides unset for a real installation.
 Start on supported macOS or with Omarchy already installed and a working Linux
 user session. Clone Setupdots, review the selected components, and run its
 `install.sh`. Appdots and Wikinotes always install. Hyprdots, Agentdots,
-and the editable theme vault are Linux-only choices and must not be cloned or
-run on macOS. On Omarchy, complete the manual OS-update checkpoint first. The installer
+and the editable theme vault are included by default on Omarchy Linux and must
+not be cloned or run on macOS. On Omarchy, complete the manual OS-update checkpoint first. The installer
 checks access and readiness, invokes the owning repositories, and finishes
 with an overall diagnostic. On macOS it skips Omarchy-only stages. It
 must support rerunning after an interrupted stage or a required reboot.
@@ -106,8 +112,9 @@ continues to install and verify themes without carrying a preferred starting
 theme or resetting selection during sync.
 
 Appdots and Wikinotes are required on both supported platforms. On Omarchy
-Linux, guided mode offers Hyprdots, Agentdots, and the `omarchy-theme-vault`
-checkout as optional choices; the macOS selector omits them. Hyprdots installs
+Linux, unattended mode includes Hyprdots, Agentdots, and the `omarchy-theme-vault`
+checkout automatically unless an explicit list overrides the defaults. Guided
+mode offers these as optional choices; the macOS selector omits them. Hyprdots installs
 its pinned themes without requiring the editable vault checkout; access to the
 pinned sources is still required when Hyprdots is selected.
 

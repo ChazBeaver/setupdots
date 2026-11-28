@@ -93,9 +93,9 @@ printf 'stderr:%s:%s\\n' "$name" "$phase" >&2
         paths = sorted((self.root / 'state/setupdots/runs').glob('*/result.json'), key=lambda p:p.stat().st_mtime_ns)
         return json.loads(paths[-1].read_text())
 
-    def test_linux_order_and_rerun(self):
+    def test_linux_defaults_order_and_rerun(self):
         for _ in range(2):
-            proc = self.invoke('--system-ready', '--select', ','.join(NAMES[2:]))
+            proc = self.invoke('--system-ready')
             self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         trace = self.trace()
         installs = [line for line in trace if line.endswith(':install')]
@@ -106,6 +106,65 @@ printf 'stderr:%s:%s\\n' "$name" "$phase" >&2
         for path in (self.root / 'state/setupdots/runs').glob('*/output.log'):
             self.assertEqual(path.stat().st_mode & 0o777, 0o600)
             self.assertIn('stderr:hyprdots:install', path.read_text())
+
+    def test_linux_defaults_clone_all_missing_components(self):
+        seeds = self.root / 'seeds'
+        self.repos.rename(seeds)
+        self.env['SD_SEED_REPOS'] = str(seeds)
+        self.script('git', f'''if [[ "$1" == clone ]]; then
+  [[ "$2" == -- ]]
+  name="${{3##*/}}"; name="${{name%.git}}"
+  printf '%s:clone\\n' "$name" >> "$TRACE"
+  cp -a "$SD_SEED_REPOS/$name" "$4"
+  exit 0
+fi
+exec "{self.real_git}" "$@"''')
+        proc = self.invoke('--system-ready')
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        trace = self.trace()
+        self.assertEqual([x for x in trace if x.endswith(':clone')], [n + ':clone' for n in NAMES])
+        self.assertLess(trace.index('omarchy-theme-vault:clone'), trace.index('appdots:preflight'))
+        self.assertEqual([x for x in trace if x.endswith(':install')], [n + ':install' for n in NAMES])
+
+    def test_explicit_selection_overrides_defaults_and_doctor_uses_saved_selection(self):
+        for name in ('agentdots', 'omarchy-theme-vault'):
+            shutil.rmtree(self.repos / name)
+        proc = self.invoke('--system-ready', '--select', 'hyprdots')
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertEqual([x for x in self.trace() if x.endswith(':install')], [n + ':install' for n in NAMES[:3]])
+        self.assertFalse(any(x.split(':')[0] in NAMES[3:] for x in self.trace()))
+        self.assertNotIn('clone', self.trace())
+        doctor = subprocess.run([str(ROOT / 'doctor.sh')], env=self.env, capture_output=True, text=True, timeout=10)
+        self.assertEqual(doctor.returncode, 0, doctor.stdout + doctor.stderr)
+
+    def test_explicit_required_only_selection(self):
+        for name in NAMES[2:]:
+            shutil.rmtree(self.repos / name)
+        proc = self.invoke('--system-ready', '--select', 'appdots,wikinotes')
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertEqual([x for x in self.trace() if x.endswith(':install')], [n + ':install' for n in NAMES[:2]])
+        self.assertNotIn('clone', self.trace())
+
+    def test_empty_or_unknown_selection_fails_before_state(self):
+        for choice in ('', 'unknown'):
+            with self.subTest(choice=choice):
+                self.assertNotEqual(self.invoke('--system-ready', '--select', choice).returncode, 0)
+                self.assertFalse((self.root / 'state').exists())
+                self.assertEqual(self.trace(), [])
+
+    def test_optional_components_are_not_automatically_selected(self):
+        preview = self.root / 'preview'
+        (preview / 'config').mkdir(parents=True)
+        shutil.copy2(ROOT / 'plan.sh', preview / 'plan.sh')
+        manifest = (ROOT / 'config/repositories.tsv').read_text()
+        manifest += 'extra\tgit@github.com:example/extra.git\tlinux\toptional\t./install.sh\t./doctor.sh\n'
+        (preview / 'config/repositories.tsv').write_text(manifest)
+        plan = subprocess.run([str(preview / 'plan.sh'), '--non-interactive'], env=self.env,
+                              capture_output=True, text=True, timeout=10)
+        self.assertEqual(plan.returncode, 0, plan.stdout + plan.stderr)
+        self.assertRegex(plan.stdout, r'extra\s+not selected')
+        for name in NAMES:
+            self.assertRegex(plan.stdout, rf'{name}\s+selected')
 
     def test_missing_acknowledgement_cannot_install(self):
         self.assertEqual(self.invoke().returncode, 4)
@@ -145,7 +204,7 @@ printf 'stderr:%s:%s\\n' "$name" "$phase" >&2
 
     def test_failed_app_blocks_hypr_but_runs_independent_components(self):
         self.env['FAIL_STAGE'] = 'appdots:install'
-        self.assertEqual(self.invoke('--system-ready', '--select', ','.join(NAMES[2:])).returncode, 42)
+        self.assertEqual(self.invoke('--system-ready').returncode, 42)
         self.assertNotIn('hyprdots:install', self.trace())
         for name in ('wikinotes', 'agentdots', 'omarchy-theme-vault'):
             self.assertIn(name + ':install', self.trace())
@@ -171,6 +230,12 @@ printf 'stderr:%s:%s\\n' "$name" "$phase" >&2
         self.env['PLATFORM'] = 'FreeBSD'
         self.assertNotEqual(self.invoke().returncode, 0)
         self.assertFalse((self.root / 'state').exists())
+
+    def test_linux_without_omarchy_fails_before_state(self):
+        (self.system / 'usr/share/omarchy/default/hypr/bootstrap.lua').unlink()
+        self.assertNotEqual(self.invoke('--system-ready').returncode, 0)
+        self.assertFalse((self.root / 'state').exists())
+        self.assertEqual(self.trace(), [])
 
     def test_origin_and_missing_script_rejected_before_installation(self):
         subprocess.run([self.real_git, '-C', str(self.repos / 'appdots'), 'remote', 'set-url', 'origin', 'git@github.com:other/appdots.git'], check=True)
@@ -242,11 +307,11 @@ printf 'stderr:%s:%s\\n' "$name" "$phase" >&2
         marker.unlink()
         self.assertEqual(self.invoke('--system-ready').returncode, 0)
 
-    def test_guided_linux_selection_matches_noninteractive(self):
+    def guided(self, answers):
         pid, fd = pty.fork()
         if pid == 0:
             os.execve(str(ROOT / 'install.sh'), [str(ROOT / 'install.sh'), '--guided', '--system-ready'], self.env)
-        os.write(fd, b'y\ny\ny\n')
+        os.write(fd, answers)
         try:
             deadline = time.monotonic() + 8
             while time.monotonic() < deadline:
@@ -262,7 +327,21 @@ printf 'stderr:%s:%s\\n' "$name" "$phase" >&2
             os.close(fd)
             _, status = os.waitpid(pid, 0)
         self.assertEqual(os.waitstatus_to_exitcode(status), 0)
+
+    def test_guided_linux_selection_matches_noninteractive(self):
+        self.guided(b'y\ny\ny\n')
+        guided_trace = self.trace()
+        (self.root / 'trace').unlink()
+        self.assertEqual(self.invoke('--system-ready').returncode, 0)
+        self.assertEqual(self.trace(), guided_trace)
         self.assertEqual([x for x in self.trace() if x.endswith(':install')], [n + ':install' for n in NAMES])
+
+    def test_guided_linux_can_decline_defaults(self):
+        for name in NAMES[2:]:
+            shutil.rmtree(self.repos / name)
+        self.guided(b'n\nn\nn\n')
+        self.assertEqual([x for x in self.trace() if x.endswith(':install')], [n + ':install' for n in NAMES[:2]])
+        self.assertNotIn('clone', self.trace())
 
     def test_initial_preferences_blocked_after_owner_failure(self):
         self.env['FAIL_STAGE'] = 'hyprdots:install'

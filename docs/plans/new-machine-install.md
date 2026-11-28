@@ -30,6 +30,12 @@ verify owner doctors. Agentdots keeps `sync.sh`. Completion still requires a
 fresh VM installation, rerun, and failure/recovery qualification; fixtures are
 not evidence of successful real package transactions.
 
+As accepted on 2026-11-24, non-interactive installation detects Omarchy Quattro
+and includes Hyprdots, Agentdots, and the editable theme vault automatically,
+alongside required Appdots and Wikinotes. An explicit `--select` list overrides
+these defaults; guided mode retains repository choices. macOS still installs
+only Appdots and Wikinotes by default, and Linux without Omarchy is rejected.
+
 Personal-file transfer and browser bookmark import are deferred to a separate
 future project milestone. No restore launcher or bookmark automation is part
 of this deliverable. Earlier notes below describe possible future direction,
@@ -134,9 +140,9 @@ repository installers Setupdots runs.
 Appdots and Wikinotes are always selected on both supported targets and cannot
 be deselected. On Omarchy Linux, Hyprdots, Agentdots, and the editable
 `omarchy-theme-vault` checkout are optional guided choices. The macOS selector
-must not show those Linux-only components. Non-interactive mode must explicitly
-select any Linux-only optional components it should install; it cannot enable
-them on macOS.
+must not show those Linux-only components. Non-interactive mode includes all
+three automatically on detected Omarchy unless an explicit list overrides the
+defaults; it cannot enable them on macOS.
 
 Detect and validate the host before repository acquisition. Treat the supported
 platforms as `macos` and `linux-omarchy`; reject unknown platforms. Every
@@ -145,8 +151,11 @@ clone, preflight, or execution. On Linux, verify Omarchy compatibility before
 running Hyprdots or initial Omarchy preferences. Report platform-ineligible
 components as skipped, not installed or failed.
 
-Non-interactive mode uses explicit `--select` values; omitted optional repos
-are skipped. A mode is required. Neither mode supplies passwords or private
+Non-interactive mode uses eligible required and default components when
+`--select` is omitted. An explicit nonempty list replaces the defaults while
+retaining required components; `--select appdots,wikinotes` requests only those
+two. Optional components outside the defaults still require an explicit choice.
+A mode is required. Neither mode supplies passwords or private
 identity values. Guided mode prompts only for repository selection, then uses
 the same unattended owner commands. Missing prerequisites fail visibly.
 
@@ -424,9 +433,9 @@ Source: [Chrome bookmark import/export](https://support.google.com/chrome/answer
 | C11 | The coordinator captures each stage and child-command failure, skips dependent stages, continues only independent safe work, reports platform/selection skips, returns nonzero, and never claims full success or writes a completion receipt after an error; doctor never recurses, updates, or installs. | Failure injection and command traces for dependent and independent stages; selected component doctors. |
 | C12 | Invocation, ownership, recovery, and limitations match implemented behavior; unimplemented work is not called complete. | Document/implementation review, links, recorded owner checks and VM evidence. |
 | C13 | Guided Setupdots mode selects repositories only; it keeps the same fixed initial appearance preferences. | Selector fixtures verify the selected repo set and confirm no appearance questions or extra Setupdots selection prompts. |
-| C14 | Non-interactive mode obtains required choices without prompting and stops clearly when input or authorization is missing. | Captured-stdin command fixtures prove no prompt/wait; missing-input/auth cases fail before owner installation. |
+| C14 | Non-interactive mode defaults to all five components on detected Omarchy, honors explicit lists, and stops clearly when prerequisites or authorization are missing. | Captured-stdin fixtures prove automatic selection, acquisition, installation, explicit overrides, and no prompt/wait. |
 | C15 | Both modes produce the same component plan for the same repository selection. | Paired guided/non-interactive plan fixtures compare selected repos, stage order, and explicit optional skips. |
-| C16 | Platform detection fails closed; macOS never clones or invokes Hyprdots, Agentdots, or the theme vault; Linux runs only eligible selections. | Stubbed command traces prove filtering happens before clone and execution; unknown-platform fixture fails before mutation. |
+| C16 | Platform detection fails closed; macOS never clones or invokes Hyprdots, Agentdots, or the theme vault; Linux requires Omarchy and runs only eligible selections. | Stubbed command traces prove filtering happens before clone and execution; unknown-platform and Linux-without-Omarchy fixtures fail before mutation. |
 
 Run each changed owner's `./test.sh` and `./doctor.sh` after implementation.
 Sync only when appropriate for authorized installed-config changes. Hyprland
@@ -440,13 +449,15 @@ the production machine merely to test implementation.
 2. **Future identity input:** how should the still-planned owner Git identity
    workflow receive local values? It is not part of this installer milestone.
 
-Explicit mode flags and optional `--select` lists are implemented. Guided mode
-asks only for repository selection; owner installation uses unattended mode.
+Explicit mode flags, automatic platform defaults, and overriding `--select`
+lists are implemented. Guided mode asks only for repository selection; owner
+installation uses unattended mode.
 
 The user settled that both modes exist and that guided Setupdots selection asks
 which optional repositories to install. Appdots and Wikinotes are mandatory on
 macOS and Omarchy Linux; Hyprdots, Agentdots, and `omarchy-theme-vault` are
-Linux-only optional choices. “omarchy-themes” is mapped here to the editable
+Linux-only defaults in non-interactive mode and optional guided choices.
+“omarchy-themes” is mapped here to the editable
 vault checkout; pinned theme installation remains part of Hyprdots. The current
 target therefore includes macOS plus Omarchy Linux. The selector does not
 configure initial visual preferences. Initial appearance ownership/lifecycle is
@@ -493,6 +504,12 @@ failure, reboot/retry, cached package errors, locks, interrupts, platform skips,
 owner preflight/install/doctor failures, origin validation, and clone failures.
 This is partial evidence for C1/C2/C8/C11/C13-C16, not fresh-VM qualification.
 C4-C6 and C9 remain separate owner work. Personal restoration remains deferred.
+
+2026-11-24 selection evidence: `./test.sh` passes, including 25 coordinator
+cases. C14-C16 now cover automatic selection and stubbed acquisition of all
+five repositories on Omarchy, explicit smaller selections, saved-selection
+doctor behavior, guided declines, macOS exclusions, and Linux without Omarchy.
+This remains fixture evidence; fresh-VM qualification is still NOT VERIFIED.
 
 Earlier component tests/doctors are baseline evidence only. The invalid ZSA
 rules and font setter's writes through the Ghostty symlink are known reasons

@@ -10,6 +10,7 @@ selection=''
 
 usage() {
   printf '%s\n' 'Usage: ./plan.sh --guided | --non-interactive [--select repo,repo]'
+  printf '%s\n' 'Without --select, unattended mode includes required and platform-default repositories.'
 }
 while (($#)); do
   case "$1" in
@@ -18,7 +19,7 @@ while (($#)); do
       mode="$1" ;;
     --select)
       (($# >= 2)) || { usage >&2; exit 2; }
-      [[ -z "$selection" ]] || { usage >&2; exit 2; }
+      [[ -z "$selection" && -n "$2" ]] || { usage >&2; exit 2; }
       selection="$2"; shift ;;
     --help) usage; exit 0 ;;
     *) usage >&2; exit 2 ;;
@@ -42,12 +43,13 @@ awk -F '\t' 'NF && $0 !~ /^#/ && (NF != 6 || $0 ~ /\r/ || $0 ~ /\t\t/ || $0 ~ /\
 }
 names='|'
 required='|'
+defaults='|'
 eligible='|'
 while IFS=$'\t' read -r name source platform policy install doctor; do
   [[ -z "$name" || "$name" == \#* ]] && continue
   [[ "$name" =~ ^[a-z][a-z0-9-]*$ && "$name" != setupdots && "$names" != *"|$name|"* ]] || { printf 'Invalid repository: %s\n' "$name" >&2; exit 1; }
   [[ "$source" =~ ^git@github\.com:[A-Za-z0-9._-]+/[A-Za-z0-9._-]+\.git$ || "$source" =~ ^https://github\.com/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+\.git$ ]] || { printf 'Invalid source: %s\n' "$name" >&2; exit 1; }
-  [[ "$platform" == all || "$platform" == linux ]] && [[ "$policy" == required || "$policy" == optional ]] || { printf 'Invalid policy: %s\n' "$name" >&2; exit 1; }
+  [[ "$platform" == all || "$platform" == linux ]] && [[ "$policy" == required || "$policy" == default || "$policy" == optional ]] || { printf 'Invalid policy: %s\n' "$name" >&2; exit 1; }
   case "$name" in
     appdots|wikinotes) [[ "$platform" == all && "$policy" == required ]] || { printf 'Required platform policy violated: %s\n' "$name" >&2; exit 1; } ;;
     hyprdots|agentdots|omarchy-theme-vault) [[ "$platform" == linux ]] || { printf 'Linux-only platform policy violated: %s\n' "$name" >&2; exit 1; } ;;
@@ -61,12 +63,15 @@ while IFS=$'\t' read -r name source platform policy install doctor; do
   if [[ "$platform" == all || "$os" == linux ]]; then
     eligible+="$name|"
     [[ "$policy" != required ]] || required+="$name|"
+    [[ "$policy" != default ]] || defaults+="$name|"
   fi
 done < "$manifest"
 [[ "$required" == *'|appdots|'* && "$required" == *'|wikinotes|'* ]] || { printf '%s\n' 'Manifest must require Appdots and Wikinotes.' >&2; exit 1; }
 [[ "$mode" != --guided || -t 0 ]] || { printf '%s\n' 'Guided mode requires a terminal.' >&2; exit 1; }
 selected="$required"
-if [[ "$mode" == --non-interactive && -n "$selection" ]]; then
+if [[ "$mode" == --non-interactive && -z "$selection" ]]; then
+  selected+="${defaults#|}"
+elif [[ "$mode" == --non-interactive ]]; then
   [[ "$selection" != ,* && "$selection" != *, && "$selection" != *,,* ]] || { printf '%s\n' 'Invalid selection.' >&2; exit 2; }
   old_ifs="$IFS"; IFS=',' read -r -a choices <<< "$selection"; IFS="$old_ifs"
   for name in "${choices[@]}"; do
@@ -75,7 +80,7 @@ if [[ "$mode" == --non-interactive && -n "$selection" ]]; then
   done
 elif [[ "$mode" == --guided ]]; then
   while IFS=$'\t' read -r name source platform policy install doctor; do
-    [[ "$policy" == optional && "$eligible" == *"|$name|"* ]] || continue
+    [[ "$policy" != required && "$eligible" == *"|$name|"* ]] || continue
     while :; do
       printf 'Install %s? [y/N] ' "$name" >&2
       IFS= read -r answer </dev/tty || { printf '\nSelection cancelled.\n' >&2; exit 1; }
