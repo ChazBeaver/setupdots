@@ -12,6 +12,25 @@ installation are implemented for macOS, Omarchy Linux, and other Linux. Omarchy
 OS preparation is an explicit manual checkpoint. No fresh-machine VM, Raspberry
 Pi, or other-Linux installation has been verified; evidence so far is fixtures.
 
+## Quick start
+
+1. Clone Setupdots into `~/Projects/home/setupdots`.
+2. Run `./install.sh list` to see the builds.
+3. On Omarchy only: run `./prepare-system.sh` first, then add `--system-ready`
+   to the install command.
+4. Run `./install.sh BUILD`, for example `omarchy-full`, `macos-full`,
+   `homelab-lite`, or `homelab-devops`. It clones each repository, runs its
+   `./install.sh`, and finishes with the doctors.
+
+- **Preview first:** `./plan.sh --non-interactive --build BUILD` changes nothing.
+- **Fully unattended:** add `--non-interactive`. It never prompts, so sudo must
+  work without a password; `sudo ./scripts/unattended-sudo.sh enable` grants
+  that and `disable` removes it.
+- **Health check afterwards:** `./doctor.sh`.
+
+Nothing here has run on a real Mac, Debian system, or Raspberry Pi yet, so
+treat the first install on each as the real test.
+
 ## Builds
 
 A build is a named style of install: which repositories, and which profile and
