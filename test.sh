@@ -148,5 +148,6 @@ grep -Fxq user-choice "$theme_home/.local/state/omarchy/current/theme.name"
 printf '%s\n' 'PASS: initial appearance is verified once and later theme choices survive'
 
 bash "$root/tests/unattended-sudo.sh"
+bash "$root/tests/backups.sh"
 
 python3 -B "$root/tests/coordinator.py"

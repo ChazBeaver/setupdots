@@ -22,9 +22,18 @@ by Agentdots; this file adds only Setupdots-specific rules.
   implementing the new-machine workflow. Keep accepted requirements separate
   from open decisions and proposed designs.
 - The commands meant for the user are `install.sh`, `doctor.sh`, `plan.sh`
-  (preview), and `prepare-system.sh` (Omarchy update). Scripts that those
+  (preview), `prepare-system.sh` (Omarchy update), and `backups.sh`. Scripts that those
   call, such as `scripts/initial-preferences.sh`, live under `scripts/` or
   `lib/`. Do not add another top-level script without a decision from the user.
+- `backups.sh` is the user's manual copy of `~/Backups` to and from USB
+  drives ([ADR-0004](docs/adr/0004-manual-backups-helper.md)). Never call it
+  from the installer, never run `save` or `restore` yourself unless the user
+  asks in that conversation, and never put anything from that folder (names
+  included) in this repository, a log, or a test. `status` is read-only.
+  It deletes only under `--mirror`, after the copy, with a typed
+  confirmation and the refusals in the README; do not loosen those, and never
+  run `--mirror` or `--delete-extras` yourself. Keep the README's operations
+  tables in step with the script.
 - Use [GLOSSARY.md](GLOSSARY.md) for domain terms,
   `docs/adr/` for significant architectural decisions, and `docs/plans/` for
   task requirements. Repository-specific procedures belong in `.agents/skills/`

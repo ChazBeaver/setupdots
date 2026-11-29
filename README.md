@@ -12,6 +12,22 @@ installation are implemented for macOS, Omarchy Linux, and other Linux. Omarchy
 OS preparation is an explicit manual checkpoint. No fresh-machine VM, Raspberry
 Pi, or other-Linux installation has been verified; evidence so far is fixtures.
 
+## Commands
+
+| Command | Purpose |
+| --- | --- |
+| `./install.sh list` | Show the builds that fit this machine. |
+| `./install.sh BUILD` | Install a build; asks for your sudo password once. Add `--non-interactive` to never prompt. |
+| `./install.sh --guided` | Choose the repositories by answering questions. |
+| `./plan.sh --non-interactive --build BUILD` | Preview a build without changing anything. |
+| `./prepare-system.sh` | Omarchy only: run the system update before installing. |
+| `./doctor.sh` | Read-only health check of what was installed. |
+| `./backups.sh status`, `save`, `restore` | Copy your private `~/Backups` folder to and from USB drives. |
+| `sudo ./scripts/unattended-sudo.sh enable`, `disable`, `status` | Allow or stop password-free sudo for fully unattended installs. |
+| `./test.sh` | Run this repository's own tests. |
+
+Each is described below.
+
 ## Quick start
 
 1. Clone Setupdots into `~/Projects/home/setupdots`.
@@ -234,7 +250,78 @@ contents, and agent skills stay in their owning repositories. The manifest
 describes the desired build; `~/.dotfiles-env.sh` records repositories actually installed on a
 machine. Each repository remains responsible for registering itself there.
 
-## Private data
+## Private data: `backups.sh`
+
+`./backups.sh` copies your private `~/Backups` folder to and from USB drives.
+It is a manual command: the installer never runs it, and nothing from that
+folder is ever stored in this repository.
+
+### Operations
+
+| Command | What it does |
+| --- | --- |
+| `./backups.sh` | Print the help text. |
+| `./backups.sh status` | List the drives found, their size and free space, and how many files differ in each direction. Changes nothing. |
+| `./backups.sh save` | Copy `~/Backups` to a USB drive. |
+| `./backups.sh restore` | Copy one USB drive's files to `~/Backups`, creating the folder if it does not exist. |
+
+### Options
+
+| Option | Effect |
+| --- | --- |
+| `--drive PATH` | Use this mounted drive instead of detecting drives. Repeat it for several. |
+| `--all` | With `save`: write to every detected drive without choosing. |
+| `--yes` | Do not ask before copying. |
+| `--force` | With `--yes`: also go ahead when the destination looks newer. |
+| `--mirror` | After copying, delete files that exist only at the destination. |
+| `--delete-extras` | With `--yes` and `--mirror`: allow that deletion without asking. |
+
+### How it behaves
+
+- **Layout:** each drive keeps the files in a top-level `Backups` folder.
+- **Which drives:** only mounted storage drives are listed, never other USB
+  devices such as a webcam. With one drive plugged in, it is used. With
+  several, they are listed by number and you choose; `restore` takes exactly
+  one. Read-only drives (installer media, locked cards) are marked and are
+  never saved to.
+- **What is copied:** new files, and files that are newer at the source. A
+  newer file is never overwritten by an older one.
+- **Preview and confirmation:** you see how many files would be copied, the
+  first ten names, and how many exist only at the destination, then confirm.
+- **Free space:** a drive that cannot hold the files is refused before
+  anything is copied, and nothing is created on it.
+- **Wrong direction:** if the side you are copying to holds newer versions of
+  some files, a warning says how many, names the other command, and asks
+  again. With `--yes` it stops unless you add `--force`.
+- **Nothing is deleted** unless you add `--mirror`.
+- **No encryption:** the drive is as readable as any other.
+
+### A clean copy with `--mirror`
+
+`./backups.sh save --mirror` (or `restore --mirror`) makes the destination
+identical to the source. It copies first, then lists the files that exist only
+at the destination and deletes them.
+
+- You confirm the deletion separately by typing `delete`; pressing Enter
+  keeps the files.
+- It refuses if the source is empty, or if more than half of the destination's
+  files would be deleted. Either usually means the wrong direction or drive.
+- The wrong-direction warning comes first, so a mirror towards the newer side
+  stops before anything is removed.
+- `--yes` alone never deletes; unattended use needs `--delete-extras` too.
+- Deletion is permanent: these drives have no recycle bin.
+
+### Exit codes
+
+| Code | Meaning |
+| --- | --- |
+| 0 | Done, nothing to do, or you declined a question. |
+| 1 | A drive did not have enough free space. |
+| 2 | Wrong arguments, or a choice was needed and none was given. |
+| 3 | Stopped at a safety check: the destination looked newer, or a mirror deletion was refused or not allowed. |
+| 4 | Something is missing: no drive, no `Backups` folder, a read-only drive, or `rsync`. |
+
+See [ADR-0004](docs/adr/0004-manual-backups-helper.md) for why this lives here.
 
 Personal files, credentials, browser profiles, and bookmarks stay on external
 storage and are restored manually. Setupdots may print a reminder, but it does
