@@ -24,8 +24,35 @@ fi
 while (($#)); do
   case "$1" in
     list)
-      printf '%s\n' 'Builds (config/builds.tsv): repository profile add-ons; "-" means the owner default.'
-      awk -F '\t' 'NF == 5 && $0 !~ /^#/ { if ($1 != last) printf "\n  %s  (platform: %s)\n", $1, $2; last = $1; printf "      %-22s %s %s\n", $3, $4, $5 }' "$root/config/builds.tsv"
+      # Which builds fit this machine, what each gives you, and the command to run.
+      case "$(uname -s)" in
+        Darwin) here=macos; here_name='macOS'; default_build=macos-full; extra='' ;;
+        Linux)
+          if [[ -f "${SETUPDOTS_SYSTEM_ROOT:-/}/usr/share/omarchy/default/hypr/bootstrap.lua" ]]; then
+            here=omarchy; here_name='Omarchy Linux'; default_build=omarchy-full; extra=' --system-ready'
+          else
+            here=other; here_name='Linux (not Omarchy)'; default_build=homelab-lite; extra=''
+          fi ;;
+        *) here=none; here_name='an unsupported system'; default_build=''; extra='' ;;
+      esac
+      printf 'This machine: %s\n\n' "$here_name"
+      awk -F '\t' -v here="$here" -v fallback="$default_build" '
+        FNR == NR { if (NF == 2 && $0 !~ /^#/) about[$1] = $2; next }
+        NF != 5 || $0 ~ /^#/ { next }
+        !($1 in platform) { order[++count] = $1; platform[$1] = $2 }
+        END {
+          printf "  %-17s %s\n", "BUILD", "WHAT YOU GET"
+          for (i = 1; i <= count; i++) {
+            name = order[i]
+            if (platform[name] != "any" && platform[name] != here) { other = other (other == "" ? "" : ", ") name; continue }
+            printf "  %-17s %s\n", name (name == fallback ? " *" : ""), about[name]
+          }
+          printf "\n  * the usual choice here\n"
+          if (other != "") printf "  not for this machine: %s\n", other
+        }' "$root/config/build-descriptions.tsv" "$root/config/builds.tsv"
+      printf '\n  Install:  ./install.sh BUILD%s\n' "$extra"
+      [[ -z "$extra" ]] || printf '%s\n' '            (run ./prepare-system.sh first)'
+      printf '%s\n' '  Preview:  ./plan.sh --non-interactive --build BUILD'
       exit 0 ;;
     --initialize) initialize=true ;;
     --system-ready) system_ready=true ;;

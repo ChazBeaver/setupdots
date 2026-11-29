@@ -266,6 +266,25 @@ exec "{self.real_git}" "$@"''')
         self.assertEqual(listing.returncode, 0)
         for build in ('omarchy-full', 'macos-full', 'homelab-lite', 'homelab-devops'):
             self.assertIn(build, listing.stdout)
+        # The list is a short table: this machine, its usual build, and the command.
+        self.assertIn('This machine: Omarchy Linux', listing.stdout)
+        self.assertRegex(listing.stdout, r'omarchy-full \* +everything')
+        self.assertIn('./install.sh BUILD --system-ready', listing.stdout)
+        self.assertIn('not for this machine: macos-full', listing.stdout)
+        self.assertLessEqual(max(len(line) for line in listing.stdout.splitlines()), 72)
+        self.env['PLATFORM'] = 'Darwin'
+        mac = subprocess.run([str(ROOT / 'install.sh'), 'list'], env=self.env, capture_output=True, text=True, timeout=10)
+        self.assertIn('This machine: macOS', mac.stdout)
+        self.assertRegex(mac.stdout, r'macos-full \* ')
+        self.assertIn('Install:  ./install.sh BUILD\n', mac.stdout)
+        self.assertIn('not for this machine: omarchy-full', mac.stdout)
+        del self.env['PLATFORM']
+        # Every build has a plain-language description.
+        described = {line.split('\t')[0] for line in (ROOT / 'config/build-descriptions.tsv').read_text().splitlines()
+                     if line and not line.startswith('#')}
+        builds = {line.split('\t')[0] for line in (ROOT / 'config/builds.tsv').read_text().splitlines()
+                  if line and not line.startswith('#')}
+        self.assertEqual(described, builds)
         two = subprocess.run([str(ROOT / 'install.sh'), 'homelab-lite', 'extra'], env=self.env, capture_output=True, text=True, timeout=10)
         self.assertEqual(two.returncode, 2)
 

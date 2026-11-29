@@ -1,0 +1,6 @@
+# A few words per build, shown by ./install.sh list. Keep each under 45 characters.
+# build	description
+omarchy-full	everything: desktop, apps, devops, notes
+macos-full	everything for a Mac: apps and notes
+homelab-lite	core shell tools and notes
+homelab-devops	core shell tools, notes, devops tools
