@@ -33,7 +33,14 @@ by Agentdots; this file adds only Setupdots-specific rules.
   It deletes only under `--mirror`, after the copy, with a typed
   confirmation and the refusals in the README; do not loosen those, and never
   run `--mirror` or `--delete-extras` yourself. Keep the README's operations
-  tables in step with the script.
+  tables in step with the script. `collect` reads the machine and writes only
+  into `~/Backups`; it must never copy an SSH key, public or private, and
+  never write what it gathers anywhere in this repository.
+  Its records are grouped by machine kind (`omarchy`, `macos`, `linux`), not
+  by machine name. `apply` writes into the user's home: saved bookmarks replace the browser's
+  (the user treats the saved copy as the single source of truth) but never
+  while that browser is running; everything else only fills in what is missing. Never run `apply`
+  yourself unless the user asks in that conversation.
 - Use [GLOSSARY.md](GLOSSARY.md) for domain terms,
   `docs/adr/` for significant architectural decisions, and `docs/plans/` for
   task requirements. Repository-specific procedures belong in `.agents/skills/`

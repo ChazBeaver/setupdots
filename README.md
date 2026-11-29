@@ -22,6 +22,8 @@ Pi, or other-Linux installation has been verified; evidence so far is fixtures.
 | `./plan.sh --non-interactive --build BUILD` | Preview a build without changing anything. |
 | `./prepare-system.sh` | Omarchy only: run the system update before installing. |
 | `./doctor.sh` | Read-only health check of what was installed. |
+| `./backups.sh collect` | Refresh `~/Backups` from this machine (bookmarks, repository list, SSH and Git settings, fonts). |
+| `./backups.sh apply` | Put those saved settings back onto a machine. |
 | `./backups.sh status`, `save`, `restore` | Copy your private `~/Backups` folder to and from USB drives. |
 | `sudo ./scripts/unattended-sudo.sh enable`, `disable`, `status` | Allow or stop password-free sudo for fully unattended installs. |
 | `./test.sh` | Run this repository's own tests. |
@@ -261,6 +263,8 @@ folder is ever stored in this repository.
 | Command | What it does |
 | --- | --- |
 | `./backups.sh` | Print the help text. |
+| `./backups.sh collect` | Refresh `~/Backups` from this machine: bookmarks, extension list, repository list, Git identity, SSH settings, fonts, keyboard firmware, and a start page. Needs no drive. |
+| `./backups.sh apply` | Put what `collect` saved back onto this machine: bookmarks, fonts, Git identity files, SSH settings, and (when asked) repositories. Needs no drive. |
 | `./backups.sh status` | List the drives found, their size and free space, and how many files differ in each direction. Changes nothing. |
 | `./backups.sh save` | Copy `~/Backups` to a USB drive. |
 | `./backups.sh restore` | Copy one USB drive's files to `~/Backups`, creating the folder if it does not exist. |
@@ -275,6 +279,49 @@ folder is ever stored in this repository.
 | `--force` | With `--yes`: also go ahead when the destination looks newer. |
 | `--mirror` | After copying, delete files that exist only at the destination. |
 | `--delete-extras` | With `--yes` and `--mirror`: allow that deletion without asking. |
+| `--clone-repos` | With `apply`: clone the saved repositories that are missing on this machine. |
+
+### What `collect` gathers
+
+Run `./backups.sh collect` before `save`. It reads from this machine and writes
+only inside `~/Backups`, replacing only files it generated itself.
+
+| Goes to | What |
+| --- | --- |
+| `Browser/bookmarks-<browser>-<profile>.html` | Bookmarks from Chromium, Chrome, or Brave, in the format every browser can import. A `.json` copy beside it is the browser's own file, which `apply` uses. |
+| `Browser/extensions-<browser>-<profile>.txt` | Each installed extension's name and the page to reinstall it from. |
+| `Machines/<kind>/repositories.tsv` | Every Git repository under `~/Projects`: folder, remote URL, branch. |
+| `Machines/<kind>/git-identity.txt` | The name and e-mail this machine commits with, plus any `~/.gitconfig.home` or `.work` file. |
+| `Machines/<kind>/ssh/` | SSH `config` and `known_hosts`. No keys. |
+| `Fonts/` | Fonts installed by hand in `~/.local/share/fonts`. |
+| `Keyboard/firmware/` | Keyboard firmware files found in `~/Downloads`. `Keyboard/layout.txt` is yours to fill in with your layout link; it is never overwritten. |
+| `START-HERE.md` | Steps for a new machine: make an SSH key, clone Setupdots, install, restore. |
+
+**SSH keys are never saved,** public or private. Each machine makes its own
+key: it never leaves that machine, and a lost machine is cut off by removing
+one key from GitHub. `START-HERE.md` has the two commands.
+
+**Fonts** here means font files you installed by hand. Fonts that come from
+packages are installed by Appdots' package lists and are not copied.
+
+`<kind>` is `omarchy`, `macos`, or `linux`. Machines of one kind are meant to
+be identical, so their records share one folder and the most recent `collect`
+wins; nothing is kept per machine name.
+
+### What `apply` does
+
+Run `./backups.sh apply` on a machine after `restore`. It asks once, then
+replaces the browser's bookmarks with the saved ones and, for everything else,
+fills in what is missing and leaves alone anything already there.
+
+| Item | What happens |
+| --- | --- |
+| Bookmarks | The saved bookmarks are the single source of truth: they replace whatever the browser has. The previous file is kept once as `Bookmarks.before-apply` in the profile. The browser must be closed; if it is running, nothing is changed and you are told to close it. Run `collect` regularly so the saved copy stays current. |
+| Extensions | Cannot be installed for you; the saved list and its links are pointed out. |
+| Fonts | Copied into `~/.local/share/fonts` and the font cache refreshed. |
+| Git identity files | `~/.gitconfig.home` and `.work` installed only if missing. |
+| SSH | `~/.ssh/config` installed only if missing; saved known hosts added without duplicates. No keys. |
+| Repositories | Missing ones are listed with their URLs; `--clone-repos` clones them. |
 
 ### How it behaves
 

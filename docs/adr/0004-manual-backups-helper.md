@@ -32,6 +32,21 @@ by number, so nothing is written to a drive that merely happens to be mounted. I
   destination would go. Wiping the destination before copying was rejected:
   a failed copy would leave no backup at all.
 
+`collect` was added the same day: it gathers into `~/Backups` what lives on a
+machine but in no repository (browser bookmarks and extension list,
+repository list, Git identity, SSH settings and public keys, fonts, keyboard
+firmware) and writes a start page for a new machine. SSH keys are never
+saved: the user makes a new key on each machine.
+
+`apply` is the reverse of `collect`. The saved bookmarks are the user's single
+source of truth, so they replace the browser's, with the previous file kept
+once; this happens only while that browser is closed. Everything else fills
+in what is missing and leaves existing files alone.
+This narrows the earlier rule that bookmarks are imported only through the
+browser's own import screen: that rule still holds for the installer, which
+never runs `apply`. Records are grouped by kind of machine, because the user
+keeps machines of one kind identical.
+
 ## Alternatives considered
 
 - **Keep the script on the USB drive:** honours ADR-0001 to the letter, but a
