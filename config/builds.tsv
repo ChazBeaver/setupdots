@@ -1,0 +1,12 @@
+# build	platform	repository	profile	add-ons
+omarchy-full	omarchy	appdots	full	devops
+omarchy-full	omarchy	wikinotes	full	-
+omarchy-full	omarchy	hyprdots	full	-
+omarchy-full	omarchy	agentdots	full	-
+omarchy-full	omarchy	omarchy-theme-vault	full	-
+macos-full	macos	appdots	full	-
+macos-full	macos	wikinotes	full	-
+homelab-lite	any	appdots	lite	-
+homelab-lite	any	wikinotes	full	-
+homelab-devops	any	appdots	lite	devops
+homelab-devops	any	wikinotes	full	-

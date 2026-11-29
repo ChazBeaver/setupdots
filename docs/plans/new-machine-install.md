@@ -1,5 +1,12 @@
 # Task brief: reproducible personal setup on Omarchy Linux and macOS
 
+> Superseded in part on 2026-11-28 by
+> [ADR-0003](../adr/0003-owner-profiles-and-builds.md) and the
+> [install profiles brief](install-profiles.md): other Linux systems are now a
+> supported platform, only Appdots is mandatory, and builds decide the default
+> repositories and the profile passed to each. Statements below that Linux
+> without Omarchy is rejected, or that Wikinotes is required, are history.
+
 Status: implementation brief; coordinator ownership accepted on 2026-10-28.
 Initial-preference ownership/lifecycle clarified on 2026-10-29; font scope
 remains open. Guided coordination, macOS non-interactive coordination, and

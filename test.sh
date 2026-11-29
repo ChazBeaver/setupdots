@@ -7,11 +7,13 @@ trap 'rm -rf -- "$fixture"' EXIT
 mkdir -p "$fixture/bin" "$fixture/config"
 cp "$root/plan.sh" "$fixture/plan.sh"
 cp "$root/config/repositories.tsv" "$fixture/config/repositories.tsv"
+cp "$root/config/builds.tsv" "$fixture/config/builds.tsv"
 printf '#!/bin/sh\nprintf "Darwin\\n"\n' > "$fixture/bin/uname"
 chmod +x "$fixture/bin/uname"
 PATH="$fixture/bin:$PATH" bash "$fixture/plan.sh" --non-interactive > "$fixture/out"
-grep -Eq '^appdots[[:space:]]+selected$' "$fixture/out"
-grep -Eq '^wikinotes[[:space:]]+selected$' "$fixture/out"
+grep -Eq '^appdots[[:space:]]+selected full -$' "$fixture/out"
+grep -Eq '^wikinotes[[:space:]]+selected full -$' "$fixture/out"
+grep -Fxq 'Build: macos-full' "$fixture/out"
 grep -Eq '^hyprdots[[:space:]]+platform skip$' "$fixture/out"
 if PATH="$fixture/bin:$PATH" bash "$fixture/plan.sh" --non-interactive --select hyprdots > /dev/null 2>&1; then
   printf '%s\n' 'FAIL: macOS accepted a Linux-only selection' >&2; exit 1
@@ -36,6 +38,7 @@ for name in appdots wikinotes; do
 done
 cat > "$fixture/repos/appdots/install.sh" <<'EOF'
 #!/usr/bin/env bash
+if [[ "${1:-}" == --list ]]; then printf 'default\tfull\nprofile\tfull\t\nprofile\tlite\t\ngroup\tdevops\t\n'; exit 0; fi
 [[ "${1:-}" != --check ]] || exit 0
 printf 'appdots\n' >> "$SD_TEST_LOG"
 if [[ "${SD_TEST_DETACHED:-0}" == 1 ]]; then
@@ -50,6 +53,7 @@ exit 0
 EOF
 cat > "$fixture/repos/wikinotes/install.sh" <<'EOF'
 #!/usr/bin/env bash
+if [[ "${1:-}" == --list ]]; then printf 'default\tfull\nprofile\tfull\t\nprofile\tlite\t\ngroup\tdevops\t\n'; exit 0; fi
 [[ "${1:-}" != --check ]] || exit 0
 printf 'wikinotes\n' >> "$SD_TEST_LOG"
 printf 'export WIKINOTES_DIR="%s"\nalias wikinotes="cd \\$WIKINOTES_DIR"\nalias w="\\$WIKINOTES_DIR/scripts/wiki.sh"\n' "$PWD" > "$SETUPDOTS_REGISTRY_FILE"
@@ -57,6 +61,9 @@ EOF
 cp "$fixture/repos/appdots/doctor.sh" "$fixture/repos/wikinotes/doctor.sh"
 chmod +x "$fixture/repos/wikinotes/doctor.sh"
 chmod +x "$fixture/repos/appdots/install.sh" "$fixture/repos/appdots/doctor.sh" "$fixture/repos/wikinotes/install.sh"
+# Guided runs are attended and ask for sudo once; keep the real sudo out of it.
+printf '#!/bin/sh\nexit 0\n' > "$fixture/bin/sudo"
+chmod +x "$fixture/bin/sudo"
 run_guided() {
   PATH="$fixture/bin:$PATH" XDG_STATE_HOME="$fixture/state" SETUPDOTS_REPOSITORY_ROOT="$fixture/repos" \
     SETUPDOTS_REGISTRY_FILE="$fixture/registry" SD_TEST_LOG="$fixture/log" SD_TEST_APP_EXIT="${1:-0}" \
@@ -65,7 +72,7 @@ import os, pty, sys
 pid, fd = pty.fork()
 if pid == 0:
     os.execv('/bin/bash', ['/bin/bash', sys.argv[1], '--guided'])
-os.write(fd, b'n\nn\nn\n')
+os.write(fd, b'y\n')
 try:
     while os.read(fd, 65536):
         pass
@@ -133,11 +140,13 @@ printf '#!/usr/bin/env bash\nexit 0\n' > "$fixture/theme-owner/themes.sh"
 cp "$fixture/theme-owner/themes.sh" "$fixture/theme-owner/doctor/themes.sh"
 chmod +x "$fixture/bin/omarchy" "$fixture/bin/hyprctl" "$fixture/theme-owner/themes.sh" "$fixture/theme-owner/doctor/themes.sh"
 PATH="$fixture/bin:$PATH" SD_THEME_HOME="$theme_home" HYPRLAND_INSTANCE_SIGNATURE=test WAYLAND_DISPLAY=test \
-  "$root/initial-preferences.sh" "$fixture/theme-owner" "$theme_state" "$theme_home"
+  "$root/scripts/initial-preferences.sh" "$fixture/theme-owner" "$theme_state" "$theme_home"
 [[ -f "$theme_state/theme-complete" && -f "$theme_state/gaps-complete" ]]
 printf 'user-choice\n' > "$theme_home/.local/state/omarchy/current/theme.name"
-PATH="$fixture/bin:$PATH" SD_THEME_HOME="$theme_home" "$root/initial-preferences.sh" "$fixture/theme-owner" "$theme_state" "$theme_home"
+PATH="$fixture/bin:$PATH" SD_THEME_HOME="$theme_home" "$root/scripts/initial-preferences.sh" "$fixture/theme-owner" "$theme_state" "$theme_home"
 grep -Fxq user-choice "$theme_home/.local/state/omarchy/current/theme.name"
 printf '%s\n' 'PASS: initial appearance is verified once and later theme choices survive'
+
+bash "$root/tests/unattended-sudo.sh"
 
 python3 -B "$root/tests/coordinator.py"

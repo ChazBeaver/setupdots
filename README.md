@@ -1,15 +1,94 @@
 # Setupdots
 
-Setupdots coordinates a personal setup on macOS or a freshly installed Omarchy
-Quattro system. It brings together the repositories under `~/Projects/home`,
-runs their own installers in dependency order, and checks whether the requested
-setup is complete.
+Setupdots coordinates a personal setup on macOS, a freshly installed Omarchy
+Quattro system, or another Linux machine such as a Raspberry Pi. It clones the
+repositories under `~/Projects/home`, runs each one's own installer in
+dependency order and in the chosen style, and checks whether the requested
+setup is complete. Each repository decides what its profiles install;
+Setupdots only passes the names.
 
-**Current status:** guided repository selection and unattended owner installation
-are implemented for macOS and Omarchy Linux. Linux OS preparation is an explicit
-manual checkpoint. No fresh-machine VM installation has been verified.
+**Current status:** builds, guided repository selection, and unattended owner
+installation are implemented for macOS, Omarchy Linux, and other Linux. Omarchy
+OS preparation is an explicit manual checkpoint. No fresh-machine VM, Raspberry
+Pi, or other-Linux installation has been verified; evidence so far is fixtures.
 
-On Linux, first complete the supported update in a terminal:
+## Builds
+
+A build is a named style of install: which repositories, and which profile and
+add-ons each one receives.
+
+| Build | For | Installs |
+| --- | --- | --- |
+| `omarchy-full` | Omarchy Linux (default there) | Appdots `full` with the `devops` add-on, Wikinotes, Hyprdots `full`, Agentdots, the theme vault |
+| `macos-full` | macOS (default there) | Appdots `full`, Wikinotes |
+| `homelab-lite` | Any platform; default on other Linux | Appdots `lite` (the core applications), Wikinotes |
+| `homelab-devops` | Any platform | Appdots `lite` with the `devops` add-on, Wikinotes |
+
+```bash
+./install.sh list                                     # show the builds
+./plan.sh --non-interactive --build homelab-lite      # read-only preview
+./install.sh homelab-lite                             # core applications and Wikinotes
+./install.sh homelab-lite --select appdots            # ...without the notes
+./install.sh omarchy-full --system-ready              # Omarchy: the full build
+```
+
+Setupdots runs each repository's own `./install.sh` with that build's profile,
+which is the same command you can run by hand in that repository
+(`./install.sh lite`, `./install.sh add devops`).
+
+- **At a terminal** (a bare build name, or `--guided`) the run is attended: you
+  are asked for your sudo password once, the authorization is kept alive until
+  the run ends, and each repository installs in your terminal.
+- **With `--non-interactive`**, or with no terminal, the run is unattended: it
+  never prompts, each repository is pre-checked first, and sudo must already
+  work without a password where packages are installed.
+
+Both write the same run record and end with the same doctor checks.
+
+## Fully unattended and remote installs
+
+`./install.sh BUILD --non-interactive` never asks anything, so it can run over
+SSH or from a script:
+
+```bash
+ssh pi 'cd ~/Projects/home/setupdots && ./install.sh homelab-lite --non-interactive'
+```
+
+The one requirement is that sudo works without a password wherever packages
+are installed. There are three ways to have that:
+
+- **It already does.** Raspberry Pi OS allows it for the default user, so a Pi
+  needs nothing.
+- **Grant it once, then take it back.** On the machine (in person, or over
+  SSH with the password that one time):
+
+  ```bash
+  sudo ./scripts/unattended-sudo.sh enable     # once per machine
+  ./install.sh BUILD --non-interactive         # as often as needed, no password
+  sudo ./scripts/unattended-sudo.sh disable    # when you are done
+  ./scripts/unattended-sudo.sh status          # what is in place right now
+  ```
+
+  `enable` writes one rule that gives your user full root access with no
+  password, which is why `disable` exists. It checks the rule with `visudo`
+  before installing it and never touches other sudo rules.
+- **No packages to install.** Where Appdots only links configs, no sudo is
+  used at all.
+
+Two parts of the Omarchy build still need you at the machine, by design:
+`./prepare-system.sh` (the Omarchy update asks its own questions) and
+Hyprdots, which must run inside a logged-in desktop session. A fully remote
+run therefore suits the homelab builds and macOS; on Omarchy, run it from a
+terminal on the desktop, where `--non-interactive` still means no prompts.
+
+Builds live in [`config/builds.tsv`](config/builds.tsv). To change what `lite`
+or `devops` contains, edit the lists in Appdots (`packages/groups.txt`), not
+this repository. Appdots installs with pacman, apt, or Homebrew. Whatever the
+package manager does not carry is listed to install by hand, and the run
+reports incomplete until it is present. Add-ons can also be added later, directly
+in the owner: `cd ~/Projects/home/appdots && ./install.sh add devops`.
+
+On Omarchy Linux, first complete the supported update in a terminal:
 
 ```bash
 ./prepare-system.sh
@@ -31,33 +110,38 @@ Omarchy reboot marker, running kernel, and replaced Hyprland executable before
 acquisition or installation. These checks use cached package databases; they do
 not prove remote freshness or replace completion of the full update.
 
-On detected Omarchy Quattro, non-interactive mode automatically includes
+On detected Omarchy Quattro, non-interactive mode uses the `omarchy-full` build:
 Appdots, Wikinotes, Hyprdots, Agentdots, and the editable theme vault. No
-`--select` list is needed for the full build. Linux without Omarchy is rejected.
+`--select` list is needed for the full build. Linux without Omarchy uses
+`homelab-lite` (Appdots `lite` and Wikinotes), needs no `--system-ready`, and never clones or runs the
+Omarchy-only repositories.
 
 Use `--guided --system-ready` for terminal repository selection. Guided mode
-asks only which optional repositories to install; owner installation then uses
-the same unattended path. Appdots and Wikinotes are always included. On macOS,
+asks only which optional repositories to install; owner installation is then
+attended, with the build's profiles. Appdots is always included. On macOS,
 run `./install.sh --non-interactive` or `--guided`; all Linux-only components and
 OS preparation are skipped. Homebrew, Python 3, zsh, and non-interactive cask
 privileges must be prepared as documented by Appdots.
 
 For a read-only preview, use `./plan.sh --non-interactive` or `./plan.sh --guided`.
-An explicit `--select` list replaces the platform defaults while always keeping
-Appdots and Wikinotes: for example, `--select hyprdots` adds only Hyprdots, and
-`--select appdots,wikinotes` requests only the required pair. Empty lists are
+An explicit `--select` list replaces the build's repository list while always
+keeping Appdots: for example, `--select hyprdots` installs Appdots and
+Hyprdots, and `--select appdots` requests only Appdots. Empty lists are
 rejected. Add `--initialize` to installation only when explicitly initializing Jellyfish and
 gapless/borderless appearance with Hyprdots selected. Later choices survive reruns.
 
-All selected checkouts and owner `--check` entrypoints are checked before any
+All selected checkouts, the profiles and add-ons the build names (against each
+owner's `--list`), and owner `--check` entrypoints are checked before any
 owner installation. Git authentication/host keys and required non-interactive
 privileges must already work. Setupdots never grants privileges or supplies
-passwords. Agentdots keeps its existing `sync.sh` plus doctor contract.
+passwords. Every repository, Agentdots included, is installed through its own
+`./install.sh`.
 
 Runs use private directories under `~/.local/state/setupdots/runs/` (or
 `$XDG_STATE_HOME/setupdots/runs/`). Each contains `output.log`, `result.json`,
-and the owner installers' logs under `owners/`. The result records attempted
-stages, revisions, explicit skips, and exit codes. These records never cause a
+and the owner installers' logs under `owners/`. The result records the build,
+the profile and add-ons passed to each owner, attempted stages, revisions,
+explicit skips, and exit codes. These records never cause a
 later run to skip checks or convergence. Failure blocks dependent work; safe,
 independent selected components can still finish. Initial preferences wait for
 all selected components to pass. A final read-only doctor must pass for success.
@@ -82,6 +166,8 @@ leave system/user overrides unset for a real installation.
   why Setupdots exists and what each repository owns.
 - [Initial preferences](docs/adr/0002-own-initial-preferences.md): why the first
   theme choice belongs here and later changes remain user choices.
+- [Profiles and builds](docs/adr/0003-owner-profiles-and-builds.md): why owners
+  define the menu, builds hold names only, and other Linux is supported.
 - [Implementation brief](docs/plans/new-machine-install.md): requirements,
   installation order, outstanding decisions, and acceptance checks.
 - [Repository manifest](config/repositories.tsv) and its
@@ -92,9 +178,10 @@ leave system/user overrides unset for a real installation.
 
 ## Intended workflow
 
-Start on supported macOS or with Omarchy already installed and a working Linux
-user session. Clone Setupdots, review the selected components, and run its
-`install.sh`. Appdots and Wikinotes always install. Hyprdots, Agentdots,
+Start on supported macOS, with Omarchy already installed and a working Linux
+user session, or on another Linux machine. Clone Setupdots, review the selected
+components, and run its `install.sh`. Appdots always installs; Wikinotes is
+part of the full builds. Hyprdots, Agentdots,
 and the editable theme vault are included by default on Omarchy Linux and must
 not be cloned or run on macOS. On Omarchy, complete the manual OS-update checkpoint first. The installer
 checks access and readiness, invokes the owning repositories, and finishes
@@ -111,8 +198,8 @@ locally and preserves later choices. This stage is not run on macOS. Hyprdots
 continues to install and verify themes without carrying a preferred starting
 theme or resetting selection during sync.
 
-Appdots and Wikinotes are required on both supported platforms. On Omarchy
-Linux, unattended mode includes Hyprdots, Agentdots, and the `omarchy-theme-vault`
+Appdots is required on every supported platform. On Omarchy
+Linux, unattended mode includes Wikinotes, Hyprdots, Agentdots, and the `omarchy-theme-vault`
 checkout automatically unless an explicit list overrides the defaults. Guided
 mode offers these as optional choices; the macOS selector omits them. Hyprdots installs
 its pinned themes without requiring the editable vault checkout; access to the

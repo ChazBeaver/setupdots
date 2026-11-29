@@ -23,6 +23,12 @@ to each Linux-only component. macOS exclusion and repository ownership remain
 unchanged. The manifest contract defines `required`, `default`, and `optional`
 selection policies so future opt-in integrations are not enabled implicitly.
 
+Amended 2026-11-28 by [ADR-0003](0003-owner-profiles-and-builds.md): owners
+define profiles and add-on groups, Setupdots builds pass those names through,
+other Linux systems are a supported platform class for eligible repositories,
+and only Appdots is mandatory. Where the text below says macOS and Omarchy are
+the only targets, or that Wikinotes is required, ADR-0003 supersedes it.
+
 ## Context
 
 The personal repositories each own a distinct part of the workstation and

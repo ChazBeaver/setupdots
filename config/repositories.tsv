@@ -1,6 +1,6 @@
 # repository	source	platform	selection	install	doctor
 appdots	git@github.com:ChazBeaver/appdots.git	all	required	./install.sh	./doctor.sh
-wikinotes	git@github.com:ChazBeaver/wikinotes.git	all	required	./install.sh	./doctor.sh
+wikinotes	git@github.com:ChazBeaver/wikinotes.git	all	default	./install.sh	./doctor.sh
 hyprdots	git@github.com:ChazBeaver/hyprdots.git	linux	default	./install.sh	./doctor.sh
-agentdots	git@github.com:ChazBeaver/agentdots.git	linux	default	./sync.sh	./doctor.sh
+agentdots	git@github.com:ChazBeaver/agentdots.git	linux	default	./install.sh	./doctor.sh
 omarchy-theme-vault	git@github.com:ChazBeaver/omarchy-theme-vault.git	linux	default	./install.sh	./doctor.sh
