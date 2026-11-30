@@ -3,22 +3,28 @@ set -euo pipefail
 IFS=$'\n\t'
 # Copy your private ~/Backups folder to and from USB drives.
 #
+#   ./backups.sh list                a short menu of these commands
+#   ./backups.sh prepare             ERASE a USB drive and format it for backups
 #   ./backups.sh collect             refresh ~/Backups from this machine (bookmarks,
 #                                    repo list, SSH and Git settings, fonts, ...)
-#   ./backups.sh apply               put what collect saved back onto this machine
-#                                    (bookmarks replace the browser's; fonts, SSH
-#                                    and Git settings, and repos are filled in)
 #   ./backups.sh status              show the drives found and what differs
 #   ./backups.sh save                copy ~/Backups to a USB drive
 #   ./backups.sh restore             copy a USB drive's Backups folder to ~/Backups
+#   ./backups.sh apply               put what collect saved back onto this machine
+#                                    (bookmarks replace the browser's; fonts, SSH
+#                                    and Git settings, and repos are filled in)
 #
-#   --drive PATH   use this mounted drive (repeatable); otherwise drives are detected
+#   --drive PATH   use this mounted drive (repeatable); otherwise drives are detected.
+#                  With prepare it may also be a device such as /dev/sdb.
 #   --all          save to every detected drive without choosing
 #   --yes          do not ask before copying
 #   --force        with --yes, also go ahead when the destination looks newer
 #   --mirror       after copying, delete files that exist only at the destination
 #   --delete-extras   with --yes and --mirror, allow that deletion without asking
 #   --clone-repos     with apply: clone the saved repositories that are missing here
+#   --label NAME      with prepare: the drive's new name (default BACKUP)
+#   --erase-ok        with --yes and prepare, allow erasing without asking; a
+#                     drive that is not empty also needs --force
 #
 # With one drive plugged in, it is used. With several, they are listed and you
 # choose by number. Only mounted storage drives are ever listed; a webcam,
@@ -37,6 +43,10 @@ IFS=$'\n\t'
 # after a separate confirmation (type "delete"). It refuses if the source is
 # empty or if most of the destination would be removed. Deletion is permanent.
 #
+# prepare lists only USB drives, never an internal disk or one this system is
+# running from. It shows what is on the chosen drive, warns loudly when it holds
+# files or a Backups folder, and erases nothing until you type "erase".
+#
 # This is a manual command; ./install.sh never runs it. Nothing from ~/Backups
 # is ever written into this repository. Written for Bash 3.2 for macOS too.
 
@@ -44,9 +54,32 @@ script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 home_dir="${SETUPDOTS_BACKUPS_DIR:-$HOME/Backups}"
 folder=Backups
 
-usage() { sed -n '4,40p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
-die() { printf '%s\n' "$*" >&2; exit "${2:-1}"; }
-command -v rsync >/dev/null 2>&1 || die 'rsync is required.' 4
+# list: the short menu (./backups.sh list); usage is the full explanation.
+list_commands() {
+  cat <<'MENU'
+Backups: copy ~/Backups to and from USB drives
+
+  On this machine:
+  1 prepare    ERASE a new USB drive and format it for backups
+  2 collect    refresh ~/Backups from this machine
+  3 status     show drives and what differs (changes nothing)
+  4 save       copy ~/Backups to the USB drive
+  On another machine:
+  5 restore    copy the USB drive's Backups folder to ~/Backups
+  6 apply      put what collect saved onto this machine
+
+  --drive PATH   pick a drive        --all     save to every drive
+  --yes          do not ask          --force   go ahead past a warning
+  --mirror       delete extras at the destination after copying
+  --label NAME   prepare: drive name --clone-repos  apply: clone repos
+
+Prepare is needed once per drive; after that, run 2 to 4 regularly.
+Full explanation: ./backups.sh --help
+MENU
+}
+usage() { sed -n '4,51p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
+die() { printf '%s\n' "$1" >&2; exit "${2:-1}"; }
+case "${1:-}" in prepare|collect|apply|list|--list|''|help|-h|--help) ;; *) command -v rsync >/dev/null 2>&1 || die 'rsync is required.' 4 ;; esac
 
 # Mounted removable drives, one path per line.
 detect_drives() {
@@ -78,6 +111,8 @@ force=false
 mirror=false
 delete_ok=false
 clone_repos=false
+label=BACKUP
+erase_ok=false
 while (($#)); do
   case "$1" in
     --drive) [[ $# -ge 2 ]] || die 'Missing value for --drive' 2; drives+=("${2%/}"); named=true; shift ;;
@@ -87,13 +122,16 @@ while (($#)); do
     --mirror) mirror=true ;;
     --delete-extras) delete_ok=true ;;
     --clone-repos) clone_repos=true ;;
+    --label) [[ $# -ge 2 ]] || die 'Missing value for --label' 2; label="$2"; shift ;;
+    --erase-ok) erase_ok=true ;;
     *) usage >&2; exit 2 ;;
   esac
   shift
 done
 case "$action" in
   status|save|restore) ;;
-  collect|apply) ;;
+  collect|apply|prepare) ;;
+  list|--list) list_commands; exit 0 ;;
   ''|help|-h|--help) usage; exit 0 ;;
   *) usage >&2; exit 2 ;;
 esac
@@ -305,6 +343,220 @@ apply() {
   printf '\nDone.\n'
 }
 
+# ---------------------------------------------------------------- prepare
+# Erase one USB drive and format it for backups: one exFAT partition (readable
+# on Linux, macOS, and Windows) labelled $label, with an empty Backups folder.
+# Internal disks and anything this system is running from are never offered.
+
+human_size() { # BYTES -> "57.8 GB"
+  awk -v b="$1" 'BEGIN { split("B KB MB GB TB", u, " "); i = 1; while (b >= 1000 && i < 5) { b /= 1000; i++ } printf (i == 1 ? "%d %s" : "%.1f %s"), b, u[i] }'
+}
+
+# prepare_candidates [DEVICE-OR-PATH]: tab-separated rows, as lib/usb_disks.py
+# prints them on Linux; built from diskutil on macOS.
+prepare_candidates() {
+  if [[ "$(uname -s)" == Darwin ]]; then
+    local disk info size model wanted="${1:-}" mounts part mount files backups has_folder
+    for disk in $(diskutil list external physical 2>/dev/null | awk '/^\/dev\/disk[0-9]+/ {print $1}'); do
+      info="$(diskutil info "$disk" 2>/dev/null)"
+      size="$(printf '%s\n' "$info" | awk -F'[()]' '/Disk Size:/ {split($2, a, " "); print a[1]; exit}')"
+      model="$(printf '%s\n' "$info" | awk -F': *' '/Device \/ Media Name:/ {print $2; exit}')"
+      mounts=''
+      for part in $(diskutil list "$disk" 2>/dev/null | awk '{print $NF}' | grep -E '^disk[0-9]+s[0-9]+$'); do
+        mount="$(diskutil info "$part" 2>/dev/null | awk -F': *' '/Mount Point:/ {print $2; exit}')"
+        [[ -z "$mount" ]] || mounts="${mounts:+$mounts$'\x1f'}$mount"
+      done
+      if [[ -n "$wanted" && "$wanted" != "$disk" ]]; then
+        case $'\x1f'"$mounts"$'\x1f' in *$'\x1f'"${wanted%/}"$'\x1f'*) ;; *) continue ;; esac
+      fi
+      files=0; backups=0
+      if [[ -n "$mounts" ]]; then
+        files="$(printf '%s\n' "$mounts" | tr '\037' '\n' | while IFS= read -r mount; do find "$mount" -type f 2>/dev/null; done | wc -l | tr -d ' ')"
+        backups="$(printf '%s\n' "$mounts" | tr '\037' '\n' | while IFS= read -r mount; do find "$mount/$folder" -type f 2>/dev/null; done | wc -l | tr -d ' ')"
+      fi
+      has_folder=0
+      printf '%s\n' "$mounts" | tr '\037' '\n' | while IFS= read -r mount; do [[ -n "$mount" && -d "$mount/$folder" ]] && echo yes; done | grep -q yes && has_folder=1
+      printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t-\t%s\n' "$disk" "${size:-0}" "${model:-USB drive}" "$(diskutil list "$disk" | awk 'NR > 3 && $NF ~ /s[0-9]+$/ {print $2}' | paste -sd, -)" "${mounts:--}" "$files" "$backups" "$has_folder"
+    done
+    return 0
+  fi
+  command -v python3 >/dev/null 2>&1 || die 'Python 3 is needed to list drives safely.' 4
+  python3 -I "$script_dir/lib/usb_disks.py" "$@"
+}
+
+prepare() {
+  [[ "$all_drives" != true ]] || die 'prepare erases one drive at a time; --all cannot be used with it.' 2
+  (( ${#drives[@]} <= 1 )) || die 'prepare erases one drive at a time; name only one --drive.' 2
+  [[ "$label" =~ ^[A-Za-z0-9_-]{1,11}$ ]] || die "Label must be 1 to 11 letters, digits, - or _: $label" 2
+  local rows=() row
+  if (( ${#drives[@]} )); then
+    row="$(prepare_candidates "${drives[0]}")" || exit 4
+    [[ -n "$row" ]] || die "${drives[0]} is not a USB drive that can be prepared." 4
+    rows=("$row")
+  else
+    while IFS= read -r row; do [[ -z "$row" ]] || rows+=("$row"); done < <(prepare_candidates)
+  fi
+  (( ${#rows[@]} )) || die 'No USB drive found that could be prepared. Internal disks and drives this system is using are never listed.' 4
+
+  # Fields: device, bytes, model, partitions, mounts, files, backup files, newest.
+  local device bytes model parts mounts files backups newest has_folder
+  # Empty fields arrive as "-": read collapses consecutive tabs.
+  pick_row() {
+    IFS=$'\t' read -r device bytes model parts mounts files backups newest has_folder <<< "$1"
+    [[ "$mounts" != - ]] || mounts=''
+    [[ "$newest" != - ]] || newest=''
+  }
+  summary() { pick_row "$1"; printf '%s  %s %s  [%s]  %s' "$device" "$(human_size "$bytes")" "$model" "$parts" \
+    "$([[ "$files" == 0 ]] && printf 'empty' || printf '%s file(s)' "$files")"; }
+
+  if (( ${#rows[@]} > 1 )); then
+    [[ -t 0 ]] || die 'Several USB drives are plugged in. Name one with --drive DEVICE.' 2
+    printf 'More than one USB drive is plugged in:\n'
+    local number=0 answer
+    for row in "${rows[@]}"; do number=$((number + 1)); printf '  %s) %s\n' "$number" "$(summary "$row")"; done
+    printf 'Erase and prepare which ONE? Type its number, or press Enter to cancel: '
+    IFS= read -r answer || answer=''
+    [[ -n "$answer" ]] || die 'Cancelled; nothing was changed.' 0
+    [[ "$answer" =~ ^[0-9]+$ && "$answer" -ge 1 && "$answer" -le ${#rows[@]} ]] || die "Not one of the listed numbers: $answer. Nothing was changed." 2
+    row="${rows[$((answer - 1))]}"
+  else
+    row="${rows[0]}"
+  fi
+  pick_row "$row"
+
+  # Say exactly what will be lost, loudest first.
+  local warnings=0
+  printf '\nAbout to ERASE this drive:\n  %s\n  %s %s\n  Holds: %s\n' "$device" "$(human_size "$bytes")" "$model" "$parts"
+  if [[ -n "$mounts" ]]; then
+    printf '  Mounted at: %s\n' "$(printf '%s' "$mounts" | tr '\037' ',' | sed 's/,/, /g')"
+  fi
+  if [[ "$backups" != 0 ]]; then
+    printf '\n  WARNING: this drive holds a BACKUP: %s file(s) in its %s folder' "$backups" "$folder"
+    [[ -z "$newest" ]] || printf ', newest from %s' "$newest"
+    printf '.\n  If it is your only other copy, keep it and use a different drive.\n'
+    warnings=$((warnings + 1))
+  fi
+  if [[ "$files" != 0 ]]; then
+    printf '\n  WARNING: %s file(s) on it will be destroyed. Top level:\n' "$files"
+    printf '%s\n' "$mounts" | tr '\037' '\n' | while IFS= read -r mount; do
+      [[ -n "$mount" ]] || continue
+      ls -1A "$mount" 2>/dev/null | head -10 | sed 's/^/    /'
+    done
+    warnings=$((warnings + 1))
+  elif [[ -z "$mounts" && "$parts" != 'no partitions' ]]; then
+    printf '\n  WARNING: its contents could not be read here (encrypted, or a format this\n  system cannot open), so they cannot be shown. Erasing destroys them too.\n'
+    warnings=$((warnings + 1))
+  fi
+  if (( bytes > 1000000000000 )); then
+    printf '\n  WARNING: it is larger than 1 TB, which is more like an external hard drive\n  than a USB stick. Make sure it is not a drive you use for something else.\n'
+    warnings=$((warnings + 1))
+  fi
+  if (( ! warnings )); then
+    if [[ "$has_folder" == 1 ]]; then
+      printf '  It is empty apart from an empty %s folder, so it looks prepared already.\n' "$folder"
+    else
+      printf '  It is empty.\n'
+    fi
+  fi
+  printf '\n  It will become one exFAT partition labelled %s with an empty %s folder.\n  Everything on it now is permanently erased; this cannot be undone.\n' "$label" "$folder"
+
+  if [[ "$assume_yes" == true ]]; then
+    [[ "$erase_ok" == true ]] || die 'Stopped before erasing. Add --erase-ok to allow it with --yes.' 3
+    (( warnings == 0 )) || [[ "$force" == true ]] || die 'Stopped: the drive is not empty. Add --force as well to erase it anyway.' 3
+  else
+    [[ -t 0 ]] || die 'Not run from a terminal; nothing was erased.' 2
+    local reply
+    printf '\n  Type "erase" to erase %s, or press Enter to cancel: ' "$device"
+    IFS= read -r reply || reply=''
+    [[ "$reply" == erase ]] || die 'Cancelled; nothing was changed.' 0
+  fi
+
+  if [[ "$(uname -s)" == Darwin ]]; then
+    diskutil unmountDisk "$device" >/dev/null || die "Could not unmount $device. Close any files open on it and try again." 1
+    diskutil eraseDisk ExFAT "$label" GPT "$device" || die "Erasing $device failed." 1
+    prepared="/Volumes/$label"
+  else
+    prepare_linux "$device"
+  fi
+  [[ -d "$prepared" && -w "$prepared" ]] || die "The drive was formatted but is not mounted where expected. Unplug it, plug it back in, and run: ./backups.sh status" 1
+  mkdir -p "$prepared/$folder"
+  printf '\nReady: %s is mounted at %s with an empty %s folder.\nNext: ./backups.sh save --drive "%s"\n' "$device" "$prepared" "$folder" "$prepared"
+}
+
+# prepare_linux DISK: unmount, wipe, partition, format, and mount it again.
+# Sets $prepared to the new mount point.
+prepare_linux() {
+  local disk="$1" part sudo_cmd mount_line tries
+  for tool in wipefs sfdisk mkfs.exfat udisksctl; do
+    command -v "$tool" >/dev/null 2>&1 || die "$tool is needed to prepare drives (install exfatprogs, util-linux, and udisks2)." 4
+  done
+  if [[ -t 0 ]]; then sudo_cmd=(sudo); else sudo_cmd=(sudo -n); fi
+  printf '\nErasing %s (your sudo password may be asked for once).\n' "$disk"
+  "${sudo_cmd[@]}" -v || die 'Administrator rights are needed to erase a drive; nothing was changed.' 4
+
+  # Unmount every partition; a busy one stops everything before any change.
+  lsblk -rno PATH,MOUNTPOINT "$disk" 2>/dev/null | awk 'NF > 1 {print $1}' | while IFS= read -r part; do
+    udisksctl unmount -b "$part" >/dev/null 2>&1 || "${sudo_cmd[@]}" umount "$part" ||
+      { printf 'Could not unmount %s. Close any files open on it and try again.\n' "$part" >&2; exit 1; }
+  done || die 'Nothing was erased.' 1
+  if lsblk -rno MOUNTPOINT "$disk" 2>/dev/null | grep -q .; then
+    die "$disk is still mounted; nothing was erased." 1
+  fi
+
+  # wipefs reports re-reading the partition table even when that succeeds;
+  # show its output only when it fails.
+  # Wipe each old partition's filesystem signature first. A new partition
+  # usually starts where the old one did, and a surviving signature lets the
+  # desktop mount it again before it can be formatted.
+  local wiped old_part
+  for old_part in $(lsblk -rno PATH,TYPE "$disk" 2>/dev/null | awk '$2 == "part" {print $1}'); do
+    wiped="$("${sudo_cmd[@]}" wipefs -a -q "$old_part" 2>&1)" || die "Wiping $old_part failed: $wiped" 1
+  done
+  wiped="$("${sudo_cmd[@]}" wipefs -a -q "$disk" 2>&1)" || die "Wiping $disk failed: $wiped" 1
+  # One partition over the whole disk, GPT "Microsoft basic data" for exFAT.
+  printf 'label: gpt\n,,EBD0A0A2-B9E5-4433-87C0-68B6B72699C7\n' |
+    "${sudo_cmd[@]}" sfdisk -q --wipe always --wipe-partitions always "$disk" >/dev/null
+  command -v udevadm >/dev/null 2>&1 && "${sudo_cmd[@]}" udevadm settle 2>/dev/null || true
+  part=''
+  for tries in 1 2 3 4 5 6 7 8 9 10; do
+    part="$(lsblk -rno PATH,TYPE "$disk" 2>/dev/null | awk '$2 == "part" {print $1; exit}')"
+    [[ -z "$part" ]] || break
+    sleep 1
+  done
+  [[ -n "$part" ]] || die "The new partition on $disk did not appear. Unplug the drive, plug it back in, and run prepare again." 1
+  # If the desktop mounted the new partition anyway, take it back first.
+  for tries in 1 2 3 4 5; do
+    [[ -n "$(lsblk -rno MOUNTPOINT "$part" 2>/dev/null)" ]] || break
+    udisksctl unmount -b "$part" >/dev/null 2>&1 || "${sudo_cmd[@]}" umount "$part" 2>/dev/null || true
+    sleep 1
+  done
+  [[ -z "$(lsblk -rno MOUNTPOINT "$part" 2>/dev/null)" ]] || die "$part was mounted again and could not be unmounted; it was not formatted. Run prepare again." 1
+  local formatted
+  formatted="$("${sudo_cmd[@]}" mkfs.exfat -L "$label" "$part" 2>&1)" || die "Formatting $part failed: $formatted" 1
+  command -v udevadm >/dev/null 2>&1 && "${sudo_cmd[@]}" udevadm settle 2>/dev/null || true
+
+  # The desktop usually mounts the new partition by itself, a moment after it
+  # appears. Give it a few seconds, then mount it as this user; if the desktop
+  # wins that race, udisks says where it is already mounted.
+  mounted_at() { lsblk -rno MOUNTPOINT "$part" 2>/dev/null | head -1 | sed 's/\\x20/ /g'; }
+  prepared=''
+  for tries in $(seq "${SETUPDOTS_MOUNT_WAIT:-5}"); do
+    prepared="$(mounted_at)"
+    [[ -z "$prepared" ]] || break
+    sleep 1
+  done
+  if [[ -z "$prepared" ]]; then
+    if mount_line="$(udisksctl mount -b "$part" 2>&1)"; then
+      prepared="$(printf '%s\n' "$mount_line" | sed -n 's/^Mounted .* at \(.*\)$/\1/p' | sed 's/\.$//')"
+    else
+      prepared="$(printf '%s\n' "$mount_line" | sed -n "s/.*already mounted at \`\(.*\)'.*/\1/p")"
+    fi
+    [[ -n "$prepared" ]] || prepared="$(mounted_at)"
+    [[ -n "$prepared" ]] || die "Formatted, but could not mount $part: $mount_line" 1
+  fi
+  printf 'Formatted %s as exFAT, labelled %s.\n' "$part" "$label"
+}
+
 # ---------------------------------------------------------------- collect
 # Gather things that live on this machine, but in no Git repository, into
 # ~/Backups so the next save carries them. Reads sources; writes only inside
@@ -479,6 +731,10 @@ if [[ "$action" == collect ]]; then
 fi
 if [[ "$action" == apply ]]; then
   apply
+  exit 0
+fi
+if [[ "$action" == prepare ]]; then
+  prepare
   exit 0
 fi
 if (( ${#drives[@]} == 0 )); then

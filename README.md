@@ -262,24 +262,28 @@ folder is ever stored in this repository.
 
 | Command | What it does |
 | --- | --- |
-| `./backups.sh` | Print the help text. |
+| `./backups.sh list` | Print a short menu of the commands and main options (also `--list`). |
+| `./backups.sh --help` | Print the full explanation (also `help`, `-h`, or no words). |
+| `./backups.sh prepare` | **Erase** one USB drive and format it for backups: one exFAT partition labelled `BACKUP` with an empty `Backups` folder, ready for `save`. |
 | `./backups.sh collect` | Refresh `~/Backups` from this machine: bookmarks, extension list, repository list, Git identity, SSH settings, fonts, keyboard firmware, and a start page. Needs no drive. |
-| `./backups.sh apply` | Put what `collect` saved back onto this machine: bookmarks, fonts, Git identity files, SSH settings, and (when asked) repositories. Needs no drive. |
 | `./backups.sh status` | List the drives found, their size and free space, and how many files differ in each direction. Changes nothing. |
 | `./backups.sh save` | Copy `~/Backups` to a USB drive. |
 | `./backups.sh restore` | Copy one USB drive's files to `~/Backups`, creating the folder if it does not exist. |
+| `./backups.sh apply` | Put what `collect` saved back onto this machine: bookmarks, fonts, Git identity files, SSH settings, and (when asked) repositories. Needs no drive. |
 
 ### Options
 
 | Option | Effect |
 | --- | --- |
-| `--drive PATH` | Use this mounted drive instead of detecting drives. Repeat it for several. |
+| `--drive PATH` | Use this mounted drive instead of detecting drives. Repeat it for several. With `prepare` it may also be a device such as `/dev/sdb`. |
 | `--all` | With `save`: write to every detected drive without choosing. |
 | `--yes` | Do not ask before copying. |
 | `--force` | With `--yes`: also go ahead when the destination looks newer. |
 | `--mirror` | After copying, delete files that exist only at the destination. |
 | `--delete-extras` | With `--yes` and `--mirror`: allow that deletion without asking. |
 | `--clone-repos` | With `apply`: clone the saved repositories that are missing on this machine. |
+| `--label NAME` | With `prepare`: the drive's new name, 1 to 11 letters, digits, `-` or `_` (default `BACKUP`). |
+| `--erase-ok` | With `--yes` and `prepare`: allow erasing without asking. A drive that is not empty also needs `--force`. |
 
 ### What `collect` gathers
 
@@ -358,6 +362,30 @@ at the destination and deletes them.
 - `--yes` alone never deletes; unattended use needs `--delete-extras` too.
 - Deletion is permanent: these drives have no recycle bin.
 
+### Preparing a new drive with `prepare`
+
+`./backups.sh prepare` turns a USB drive into a backup drive, so you do not
+have to remember `lsblk`, `wipefs`, `sfdisk`, and `mkfs.exfat`:
+
+1. It lists only USB drives that are safe to erase. Internal disks, any drive
+   this system is running from (mounted anywhere outside the removable-media
+   folders, swap, or an unlocked encrypted volume), read-only drives, and empty
+   card readers never appear. With several drives you choose one by number;
+   it never erases more than one at a time.
+2. It shows the drive's size, model, partitions, and where it is mounted, then
+   warns loudly about what would be lost: a `Backups` folder (with its file
+   count and newest date), any other files (listing the top level), contents
+   it cannot read, and a size over 1 TB.
+3. Nothing is erased until you type `erase`. With `--yes` it also needs
+   `--erase-ok`, and a drive that is not empty needs `--force` as well.
+4. It asks for your sudo password once, unmounts the drive, wipes it, creates
+   one GPT partition, formats it as exFAT, mounts it again, and creates the
+   `Backups` folder. Then run the `save` command it prints.
+
+exFAT is used because Linux, macOS, and Windows can all read and write it, and
+it has no 4 GB file-size limit. On macOS the same steps use `diskutil
+eraseDisk` (not yet tried on a Mac).
+
 ### Exit codes
 
 | Code | Meaning |
@@ -365,8 +393,8 @@ at the destination and deletes them.
 | 0 | Done, nothing to do, or you declined a question. |
 | 1 | A drive did not have enough free space. |
 | 2 | Wrong arguments, or a choice was needed and none was given. |
-| 3 | Stopped at a safety check: the destination looked newer, or a mirror deletion was refused or not allowed. |
-| 4 | Something is missing: no drive, no `Backups` folder, a read-only drive, or `rsync`. |
+| 3 | Stopped at a safety check: the destination looked newer, a mirror deletion was refused or not allowed, or `prepare` was not allowed to erase. |
+| 4 | Something is missing: no drive, no `Backups` folder, a read-only drive, `rsync`, a disk tool, or administrator rights for `prepare`; or the named drive cannot be prepared. |
 
 See [ADR-0004](docs/adr/0004-manual-backups-helper.md) for why this lives here.
 

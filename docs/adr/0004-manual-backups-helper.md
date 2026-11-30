@@ -47,6 +47,12 @@ browser's own import screen: that rule still holds for the installer, which
 never runs `apply`. Records are grouped by kind of machine, because the user
 keeps machines of one kind identical.
 
+`prepare` erases and formats one USB drive for backups. It lives in the same
+helper so it shares the drive chooser and options, and so preparing a drive
+and saving to it are one workflow. It lists only drives this system is not
+using, warns about any files or backup on the chosen drive, and needs a typed
+`erase`. It formats exFAT so the drives stay readable on every machine kind.
+
 ## Alternatives considered
 
 - **Keep the script on the USB drive:** honours ADR-0001 to the letter, but a

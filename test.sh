@@ -150,5 +150,6 @@ printf '%s\n' 'PASS: initial appearance is verified once and later theme choices
 bash "$root/tests/unattended-sudo.sh"
 bash "$root/tests/backups.sh"
 bash "$root/tests/backups-collect.sh"
+bash "$root/tests/backups-prepare.sh"
 
 python3 -B "$root/tests/coordinator.py"

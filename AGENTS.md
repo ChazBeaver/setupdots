@@ -32,7 +32,10 @@ by Agentdots; this file adds only Setupdots-specific rules.
   included) in this repository, a log, or a test. `status` is read-only.
   It deletes only under `--mirror`, after the copy, with a typed
   confirmation and the refusals in the README; do not loosen those, and never
-  run `--mirror` or `--delete-extras` yourself. Keep the README's operations
+  run `--mirror` or `--delete-extras` yourself. `prepare` erases a whole
+  drive: never run it with `--erase-ok` yourself unless the user names that
+  drive for erasing in that conversation, keep internal and in-use disks off
+  its list (`lib/usb_disks.py`), and keep its typed `erase` confirmation. Keep the README's operations
   tables in step with the script. `collect` reads the machine and writes only
   into `~/Backups`; it must never copy an SSH key, public or private, and
   never write what it gathers anywhere in this repository.
