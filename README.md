@@ -383,6 +383,13 @@ have to remember `lsblk`, `wipefs`, `sfdisk`, and `mkfs.exfat`:
    one GPT partition, formats it as exFAT, mounts it again, and creates the
    `Backups` folder. Then run the `save` command it prints.
 
+If you prepare several drives, give each its own name with `--label` (for
+example `BACKUP2`) and write it on the drive. Two drives with the same name
+are mounted as `BACKUP`, `BACKUP1`, and so on in the order they are plugged
+in, so a `--drive /run/media/.../BACKUP` path can name a different drive next
+time. Plain `save` lists the drives to choose from and `save --all` uses them
+all, so `--drive` is rarely needed.
+
 exFAT is used because Linux, macOS, and Windows can all read and write it, and
 it has no 4 GB file-size limit. On macOS the same steps use `diskutil
 eraseDisk` (not yet tried on a Mac).

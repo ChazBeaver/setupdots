@@ -57,6 +57,11 @@ more than one at a time. It shows what is on the drive and warns about
 a Backups folder, other files, contents it cannot read, and drives over
 1 TB. Nothing is erased until you type "erase". It asks for your sudo
 password once. Then run the save command it prints.
+
+Several drives: give each its own name, for example --label BACKUP2,
+and write it on the drive. Drives with the same name are mounted as
+BACKUP, BACKUP1, ... in the order they are plugged in, so the same
+folder can mean a different drive next time.
 TOPIC
     ;;
     collect) cat <<'TOPIC'
@@ -103,6 +108,10 @@ With one drive plugged in it is used; with several you choose by number.
 Only add and update: a newer file is never replaced by an older one, and
 a preview comes first. If the side you copy TO has newer files, you are
 probably going the wrong way: it says how many and asks again.
+
+Several drives: plain save lists them to choose from, and --all uses
+them all, so --drive is rarely needed. If two drives share a name, the
+folder a --drive path names depends on which was plugged in first.
 
 --mirror makes the destination identical. It copies first, lists the
 files only the destination has, and deletes them after you type
