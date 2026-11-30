@@ -82,17 +82,26 @@ grep -q 'layout.example.invalid/mine' "$backups/Keyboard/layout.txt" || fail 'co
 # ---- apply: put it back on a new machine ----
 new="$fixture/new-home"
 mkdir -p "$new/.config/chromium/Default" "$fixture/stubs"
-printf '#!/bin/sh\nexit "${BROWSER_RUNNING:-1}"\n' > "$fixture/stubs/pgrep"; chmod +x "$fixture/stubs/pgrep"
-apply() { local expected="$1"; shift; PATH="$fixture/stubs:$PATH" SETUPDOTS_COLLECT_HOME="$new" run "$expected" apply "$@"; }
+# Stand-ins for the browser: it is "running" while $fixture/running exists.
+# pkill removes it, unless the browser is stuck.
+printf '#!/bin/sh\n[ -e "%s/running" ]\n' "$fixture" > "$fixture/stubs/pgrep"
+printf '#!/bin/sh\necho "$*" >> "%s/pkill.log"\n[ -e "%s/stuck" ] || rm -f "%s/running"\n' "$fixture" "$fixture" "$fixture" > "$fixture/stubs/pkill"
+chmod +x "$fixture/stubs/pgrep" "$fixture/stubs/pkill"
+apply() { local expected="$1"; shift; PATH="$fixture/stubs:$PATH" SETUPDOTS_COLLECT_HOME="$new" SETUPDOTS_BROWSER_WAIT=1 run "$expected" apply "$@"; }
 # It asks first; without a terminal that means --yes.
 apply 2
 [[ ! -e "$new/.config/chromium/Default/Bookmarks" && ! -e "$new/.ssh" ]] || fail 'apply changed the machine without confirmation'
-# A running browser is never written to.
-BROWSER_RUNNING=0 apply 0 --yes
-[[ ! -e "$new/.config/chromium/Default/Bookmarks" ]] || fail 'bookmarks were written while the browser was running'
-grep -q 'the browser is running' "$fixture/output" || fail 'the running browser was not explained'
-# An empty profile gets the bookmarks exactly; everything else is filled in.
+# A browser that will not close is never written to.
+touch "$fixture/running" "$fixture/stuck"
 apply 0 --yes
+[[ ! -e "$new/.config/chromium/Default/Bookmarks" ]] || fail 'bookmarks were written while the browser was running'
+grep -q 'web apps, such as Gmail' "$fixture/output" && grep -q 'did not close' "$fixture/output" || fail 'the running browser was not explained'
+rm -f "$fixture/stuck"
+# A running browser is closed first (it stays running for its web apps), then
+# the empty profile gets the bookmarks exactly; everything else is filled in.
+apply 0 --yes
+[[ ! -e "$fixture/running" ]] && grep -qx -- '-TERM -x chromium' "$fixture/pkill.log" || fail 'the running browser was not closed'
+grep -q 'chromium closed' "$fixture/output" || fail 'closing the browser was not reported' 
 cmp -s "$backups/Browser/bookmarks-chromium-default.json" "$new/.config/chromium/Default/Bookmarks" || fail 'bookmarks were not imported into the empty profile'
 [[ -f "$new/.local/share/fonts/Custom/Example.ttf" && -f "$new/.gitconfig.home" && -f "$new/.ssh/config" ]] || fail 'fonts, identity file, or SSH config were not installed'
 grep -Fxq 'example.invalid ssh-ed25519 AAAA' "$new/.ssh/known_hosts" || fail 'known hosts were not added'
@@ -104,12 +113,19 @@ printf 'mine\n' > "$new/.gitconfig.home"; printf 'Host mine\n' > "$new/.ssh/conf
 apply 0 --yes
 [[ "$(cat "$new/.gitconfig.home")" == mine && "$(cat "$new/.ssh/config")" == 'Host mine' ]] || fail 'apply overwrote files that were already there'
 grep -q 'already the same' "$fixture/output" && grep -q 'nothing new' "$fixture/output" || fail 'a second apply did not report that nothing changed'
+# Matching bookmarks need nothing, so a running browser is left open.
+touch "$fixture/running"; : > "$fixture/pkill.log"
+apply 0 --yes
+[[ -e "$fixture/running" && ! -s "$fixture/pkill.log" ]] || fail 'the browser was closed although its bookmarks already matched'
+rm -f "$fixture/running"
 [[ "$(grep -c 'example.invalid' "$new/.ssh/known_hosts")" == 1 ]] || fail 'known hosts were duplicated'
 # The saved bookmarks are the source of truth: different ones here are replaced, and kept once.
 printf '{"roots": {"bookmark_bar": {"children": [{"type": "url", "name": "Mine", "url": "https://mine.example.invalid/"}]}}}\n' > "$new/.config/chromium/Default/Bookmarks"
 printf 'stale\n' > "$new/.config/chromium/Default/Bookmarks.bak"
-BROWSER_RUNNING=0 apply 0 --yes
+touch "$fixture/running" "$fixture/stuck"
+apply 0 --yes
 grep -q 'mine.example.invalid' "$new/.config/chromium/Default/Bookmarks" || fail 'bookmarks were replaced while the browser was running'
+rm -f "$fixture/running" "$fixture/stuck"
 apply 0 --yes
 cmp -s "$backups/Browser/bookmarks-chromium-default.json" "$new/.config/chromium/Default/Bookmarks" || fail 'the saved bookmarks did not replace the existing ones'
 grep -q 'mine.example.invalid' "$new/.config/chromium/Default/Bookmarks.before-apply" || fail 'the previous bookmarks were not kept'

@@ -316,7 +316,7 @@ fills in what is missing and leaves alone anything already there.
 
 | Item | What happens |
 | --- | --- |
-| Bookmarks | The saved bookmarks are the single source of truth: they replace whatever the browser has. The previous file is kept once as `Bookmarks.before-apply` in the profile. The browser must be closed; if it is running, nothing is changed and you are told to close it. Run `collect` regularly so the saved copy stays current. |
+| Bookmarks | The saved bookmarks are the single source of truth: they replace whatever the browser has. The previous file is kept once as `Bookmarks.before-apply` in the profile. The browser must be closed to change them. Omarchy's web apps (Gmail and the like) run inside Chromium, so it keeps running after its windows close; `apply` offers to close it for you (`--yes` closes it without asking). If the bookmarks already match, the browser is left alone. Run `collect` regularly so the saved copy stays current. |
 | Extensions | Cannot be installed for you; the saved list and its links are pointed out. |
 | Fonts | Copied into `~/.local/share/fonts` and the font cache refreshed. |
 | Git identity files | `~/.gitconfig.home` and `.work` installed only if missing. |

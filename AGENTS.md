@@ -39,7 +39,8 @@ by Agentdots; this file adds only Setupdots-specific rules.
   Its records are grouped by machine kind (`omarchy`, `macos`, `linux`), not
   by machine name. `apply` writes into the user's home: saved bookmarks replace the browser's
   (the user treats the saved copy as the single source of truth) but never
-  while that browser is running; everything else only fills in what is missing. Never run `apply`
+  while that browser is running (apply asks to close it first; web apps keep
+  Chromium running after its windows close); everything else only fills in what is missing. Never run `apply`
   yourself unless the user asks in that conversation.
 - Use [GLOSSARY.md](GLOSSARY.md) for domain terms,
   `docs/adr/` for significant architectural decisions, and `docs/plans/` for

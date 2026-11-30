@@ -116,21 +116,67 @@ machine_kind() {
   esac
 }
 
+# browser_base NAME: where a Chromium-family browser keeps its profiles.
+# NAME is chromium, google-chrome, or brave-browser.
+browser_base() {
+  local root="${SETUPDOTS_COLLECT_HOME:-$HOME}"
+  if [[ "$(uname -s)" == Darwin ]]; then
+    case "$1" in
+      chromium) printf '%s\n' "$root/Library/Application Support/Chromium" ;;
+      google-chrome) printf '%s\n' "$root/Library/Application Support/Google/Chrome" ;;
+      brave-browser) printf '%s\n' "$root/Library/Application Support/BraveSoftware/Brave-Browser" ;;
+    esac
+  else
+    case "$1" in
+      chromium) printf '%s\n' "$root/.config/chromium" ;;
+      google-chrome) printf '%s\n' "$root/.config/google-chrome" ;;
+      brave-browser) printf '%s\n' "$root/.config/BraveSoftware/Brave-Browser" ;;
+    esac
+  fi
+}
+
+# browser_process NAME: the process name to look for and to close.
+browser_process() {
+  if [[ "$(uname -s)" == Darwin ]]; then
+    case "$1" in chromium) echo Chromium ;; google-chrome) echo 'Google Chrome' ;; brave-browser) echo 'Brave Browser' ;; esac
+  else
+    case "$1" in chromium) echo chromium ;; google-chrome) echo chrome ;; brave-browser) echo brave ;; esac
+  fi
+}
+
+# close_browser PROCESS: ask the browser to quit, the same way logging out
+# does, and wait for it. Its web apps (Gmail and the like) are part of the same
+# process, so closing the browser window alone does not stop it.
+close_browser() {
+  local process="$1" waited=0 limit="${SETUPDOTS_BROWSER_WAIT:-15}"
+  pkill -TERM -x "$process" >/dev/null 2>&1 || true
+  while pgrep -x "$process" >/dev/null 2>&1; do
+    (( waited < limit * 2 )) || return 1
+    sleep 0.5
+    waited=$((waited + 1))
+  done
+}
+
 # browser_dir LABEL: the profile folder a collected file belongs to.
 browser_dir() {
-  local label="$1" browser profile
-  case "$label" in
-    chromium-*) browser=chromium; profile="${label#chromium-}" ;;
-    google-chrome-*) browser=google-chrome; profile="${label#google-chrome-}" ;;
-    brave-browser-*) browser=BraveSoftware/Brave-Browser; profile="${label#brave-browser-}" ;;
-    *) return 1 ;;
-  esac
+  local label="$1" profile
+  profile="${label#"$(browser_name "$label")"-}"
+  [[ -n "$(browser_name "$label")" ]] || return 1
   case "$profile" in
     default) profile=Default ;;
     profile-*) profile="Profile ${profile#profile-}" ;;
     *) return 1 ;;
   esac
-  printf '%s/.config/%s/%s\n' "${SETUPDOTS_COLLECT_HOME:-$HOME}" "$browser" "$profile"
+  printf '%s/%s\n' "$(browser_base "$(browser_name "$label")")" "$profile"
+}
+
+# browser_name LABEL: chromium, google-chrome, or brave-browser.
+browser_name() {
+  case "$1" in
+    chromium-*) echo chromium ;;
+    google-chrome-*) echo google-chrome ;;
+    brave-browser-*) echo brave-browser ;;
+  esac
 }
 
 # ------------------------------------------------------------------ apply
@@ -154,24 +200,35 @@ apply() {
     found=1
     label="$(basename "$saved" .json)"; label="${label#bookmarks-}"
     target="$(browser_dir "$label")" || { printf '  %s: unknown browser, skipped\n' "$label"; continue; }
-    case "$label" in chromium-*) process=chromium ;; google-chrome-*) process=chrome ;; *) process=brave ;; esac
-    if pgrep -x "$process" >/dev/null 2>&1; then
-      printf '  %s: the browser is running. Close it and run apply again.\n' "$label"
-    elif [[ -f "$target/Bookmarks" ]] && cmp -s "$saved" "$target/Bookmarks"; then
-      printf '  %s: already the same.\n' "$label"
-    else
-      # The saved bookmarks are the single source of truth: they replace
-      # whatever is here. The previous file is kept once, beside the new one.
-      mkdir -p "$target"
-      if [[ -f "$target/Bookmarks" ]] && grep -q '"type": *"url"' "$target/Bookmarks"; then
-        cp -p "$target/Bookmarks" "$target/Bookmarks.before-apply"
-        printf '  %s: replaced with the saved bookmarks (the previous ones are kept as Bookmarks.before-apply).\n' "$label"
-      else
-        printf '  %s: saved bookmarks installed.\n' "$label"
-      fi
-      cp -p "$saved" "$target/Bookmarks"
-      rm -f -- "$target/Bookmarks.bak"   # the browser's own stale copy must not win
+    process="$(browser_process "$(browser_name "$label")")"
+    if [[ -f "$target/Bookmarks" ]] && cmp -s "$saved" "$target/Bookmarks"; then
+      printf '  %s: already the same as the saved bookmarks; nothing to do.\n' "$label"
+      continue
     fi
+    if pgrep -x "$process" >/dev/null 2>&1; then
+      printf '  %s: %s is still running (its web apps, such as Gmail, keep it running\n      after its windows are closed). It must be closed to change its bookmarks.\n' "$label" "$process"
+      if ! confirm "  Close $process now? Its windows and web apps will close."; then
+        printf '  %s: skipped; nothing was changed.\n' "$label"
+        continue
+      fi
+      if ! close_browser "$process"; then
+        printf '  %s: %s did not close. Quit it, then run apply again.\n' "$label" "$process"
+        continue
+      fi
+      printf '  %s closed.\n' "$process"
+    fi
+    # The saved bookmarks are the single source of truth: they replace
+    # whatever is here. The previous file is kept once, beside the new one.
+    mkdir -p "$target"
+    if [[ -f "$target/Bookmarks" ]] && grep -q '"type": *"url"' "$target/Bookmarks"; then
+      cp -p "$target/Bookmarks" "$target/Bookmarks.before-apply"
+      printf '  %s: replaced with the saved bookmarks (the previous ones are kept as Bookmarks.before-apply).\n' "$label"
+    else
+      printf '  %s: saved bookmarks installed.\n' "$label"
+    fi
+    cp -p "$saved" "$target/Bookmarks"
+    rm -f -- "$target/Bookmarks.bak"   # the browser's own stale copy must not win
+    printf '      Open %s to see them.\n' "$process"
   done
   (( found )) || printf '  No saved bookmarks. Run ./backups.sh collect on a machine that has them.\n'
 
@@ -263,10 +320,10 @@ collect() {
   printf '\nBrowser\n'
   count=0
   local browser profile label
-  for browser in chromium google-chrome BraveSoftware/Brave-Browser; do
-    for profile in "$source/.config/$browser"/Default "$source/.config/$browser"/Profile*; do
+  for browser in chromium google-chrome brave-browser; do
+    for profile in "$(browser_base "$browser")"/Default "$(browser_base "$browser")"/Profile*; do
       [[ -f "$profile/Bookmarks" || -d "$profile/Extensions" ]] || continue
-      label="$(basename "$browser" | tr 'A-Z' 'a-z')-$(basename "$profile" | tr 'A-Z ' 'a-z-')"
+      label="$browser-$(basename "$profile" | tr 'A-Z ' 'a-z-')"
       if command -v python3 >/dev/null 2>&1; then
         python3 -I "$script_dir/lib/collect_browser.py" "$profile" "$home_dir/Browser" "$label" | sed 's/^/  /'
         # The browser's own file as well, so apply can restore it exactly.
