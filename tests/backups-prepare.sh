@@ -173,13 +173,29 @@ LABEL=SPARE2 run 0 --yes --erase-ok --label SPARE2
 grep -q '^mkfs.exfat .*-L SPARE2 /dev/sdz1' "$fx/calls" || fail 'the chosen label was not used'
 grep -q 'It is empty' "$fx/output" || fail 'an empty drive was not reported as empty'
 
-# The short menu names every operation and fits a narrow terminal.
-for word in list --list; do
-  menu="$(bash "$repo/backups.sh" "$word")"
+# Help: the menu by default (and for the old list words), one command in
+# full, or everything; all of it fits a narrow terminal.
+for word in '' help -h --help list --list; do
+  menu="$(bash "$repo/backups.sh" $word)"
   for operation in collect apply status save restore prepare; do
     grep -Eq "^  [0-9] $operation " <<< "$menu" || fail "$word does not name $operation"
   done
   [[ "$(awk '{ if (length > m) m = length } END { print m }' <<< "$menu")" -le 72 ]] || fail "$word is wider than 72 columns"
+  grep -q 'help COMMAND' <<< "$menu" || fail "$word does not say how to get more help"
+done
+for operation in prepare collect status save restore apply; do
+  topic="$(bash "$repo/backups.sh" help "$operation")"
+  grep -q "^./backups.sh $operation" <<< "$topic" || fail "help $operation does not explain $operation"
+  [[ "$(bash "$repo/backups.sh" "$operation" --help)" == "$topic" ]] || fail "$operation --help differs from help $operation"
+done
+grep -q 'type "erase"' <<< "$(bash "$repo/backups.sh" help prepare)" || fail 'help prepare does not explain the erase confirmation'
+all="$(bash "$repo/backups.sh" help all)"
+for needle in 'ERASE one USB drive' 'Refresh ~/Backups' '--mirror makes' 'Put what collect saved' 'Exit codes'; do
+  grep -qF -- "$needle" <<< "$all" || fail "help all is missing: $needle"
+done
+[[ "$(awk '{ if (length > m) m = length } END { print m }' <<< "$all")" -le 72 ]] || fail 'help all is wider than 72 columns'
+for wrong in 'help nope' 'bogus' 'save --bogus'; do
+  if bash "$repo/backups.sh" $wrong > /dev/null 2>&1; then fail "$wrong did not fail"; fi
 done
 
 printf '%s\n' 'PASS: prepare lists only safe USB drives, warns about backups and files, needs explicit consent, and formats one drive for save'

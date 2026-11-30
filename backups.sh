@@ -2,51 +2,8 @@
 set -euo pipefail
 IFS=$'\n\t'
 # Copy your private ~/Backups folder to and from USB drives.
-#
-#   ./backups.sh list                a short menu of these commands
-#   ./backups.sh prepare             ERASE a USB drive and format it for backups
-#   ./backups.sh collect             refresh ~/Backups from this machine (bookmarks,
-#                                    repo list, SSH and Git settings, fonts, ...)
-#   ./backups.sh status              show the drives found and what differs
-#   ./backups.sh save                copy ~/Backups to a USB drive
-#   ./backups.sh restore             copy a USB drive's Backups folder to ~/Backups
-#   ./backups.sh apply               put what collect saved back onto this machine
-#                                    (bookmarks replace the browser's; fonts, SSH
-#                                    and Git settings, and repos are filled in)
-#
-#   --drive PATH   use this mounted drive (repeatable); otherwise drives are detected.
-#                  With prepare it may also be a device such as /dev/sdb.
-#   --all          save to every detected drive without choosing
-#   --yes          do not ask before copying
-#   --force        with --yes, also go ahead when the destination looks newer
-#   --mirror       after copying, delete files that exist only at the destination
-#   --delete-extras   with --yes and --mirror, allow that deletion without asking
-#   --clone-repos     with apply: clone the saved repositories that are missing here
-#   --label NAME      with prepare: the drive's new name (default BACKUP)
-#   --erase-ok        with --yes and prepare, allow erasing without asking; a
-#                     drive that is not empty also needs --force
-#
-# With one drive plugged in, it is used. With several, they are listed and you
-# choose by number. Only mounted storage drives are ever listed; a webcam,
-# keyboard, or other USB device has no storage to mount and never appears.
-#
-# If the side you are copying TO holds newer versions of some files, you are
-# probably going the wrong way: a warning names how many and asks again.
-#
-# Each drive holds the files in a folder named Backups at its top level. Both
-# directions only add files and replace older copies with newer ones: a newer
-# file is never overwritten by an older one, and a preview is shown before
-# anything is copied. Nothing is ever deleted unless you add --mirror.
-#
-# --mirror makes the destination identical to the source. It copies first,
-# then lists the files that exist only at the destination and deletes them
-# after a separate confirmation (type "delete"). It refuses if the source is
-# empty or if most of the destination would be removed. Deletion is permanent.
-#
-# prepare lists only USB drives, never an internal disk or one this system is
-# running from. It shows what is on the chosen drive, warns loudly when it holds
-# files or a Backups folder, and erases nothing until you type "erase".
-#
+# ./backups.sh prints the commands; ./backups.sh help COMMAND explains one,
+# and ./backups.sh help all explains everything (see the help section below).
 # This is a manual command; ./install.sh never runs it. Nothing from ~/Backups
 # is ever written into this repository. Written for Bash 3.2 for macOS too.
 
@@ -54,8 +11,13 @@ script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 home_dir="${SETUPDOTS_BACKUPS_DIR:-$HOME/Backups}"
 folder=Backups
 
-# list: the short menu (./backups.sh list); usage is the full explanation.
-list_commands() {
+# ------------------------------------------------------------------- help
+# ./backups.sh, help, -h, --help     the short menu
+# ./backups.sh help COMMAND          that command in full (or COMMAND --help)
+# ./backups.sh help all              everything
+# list and --list still print the menu, for anyone used to them.
+
+help_menu() {
   cat <<'MENU'
 Backups: copy ~/Backups to and from USB drives
 
@@ -68,16 +30,135 @@ Backups: copy ~/Backups to and from USB drives
   5 restore    copy the USB drive's Backups folder to ~/Backups
   6 apply      put what collect saved onto this machine
 
-  --drive PATH   pick a drive        --all     save to every drive
-  --yes          do not ask          --force   go ahead past a warning
-  --mirror       delete extras at the destination after copying
-  --label NAME   prepare: drive name --clone-repos  apply: clone repos
-
 Prepare is needed once per drive; after that, run 2 to 4 regularly.
-Full explanation: ./backups.sh --help
+More: ./backups.sh help COMMAND   (or: help all)
 MENU
 }
-usage() { sed -n '4,51p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
+
+help_topic() {
+  case "$1" in
+    prepare) cat <<'TOPIC'
+./backups.sh prepare [--drive DEVICE] [--label NAME]
+
+ERASE one USB drive and format it for backups: one exFAT partition
+(readable on Linux, macOS, and Windows) with an empty Backups folder.
+
+  --drive DEVICE   the drive to prepare: a device such as /dev/sdb, or
+                   the folder it is mounted at
+  --label NAME     its new name, 1 to 11 letters, digits, - or _
+                   (default BACKUP)
+  --yes --erase-ok erase without asking; a drive that is not empty
+                   also needs --force
+
+Only USB drives this system is not using are listed: never an internal
+disk, a drive anything here runs from, a read-only drive, or an empty
+card reader. With several, you choose one by number; it never erases
+more than one at a time. It shows what is on the drive and warns about
+a Backups folder, other files, contents it cannot read, and drives over
+1 TB. Nothing is erased until you type "erase". It asks for your sudo
+password once. Then run the save command it prints.
+TOPIC
+    ;;
+    collect) cat <<'TOPIC'
+./backups.sh collect
+
+Refresh ~/Backups from this machine; needs no drive. Run it before save.
+
+  Browser/            bookmarks (importable and exact) and extension
+                      lists for Chromium, Chrome, and Brave profiles
+  Machines/<kind>/    repositories and their remotes, Git identity, and
+                      SSH config and known hosts, per kind of machine
+                      (omarchy, macos, linux), not per machine name
+  Fonts/              fonts you installed by hand
+  Keyboard/           keyboard firmware found in ~/Downloads
+  START-HERE.md       the steps for a new machine
+
+SSH keys are never saved; each machine makes its own. It writes only
+inside ~/Backups and replaces only files it generated itself.
+TOPIC
+    ;;
+    status) cat <<'TOPIC'
+./backups.sh status [--drive PATH]
+
+Show each plugged-in drive (size, free space, whether it has a Backups
+folder) and how many files save or restore would copy. Changes nothing.
+TOPIC
+    ;;
+    save|restore) cat <<'TOPIC'
+./backups.sh save [--drive PATH] [--all] [--mirror]
+./backups.sh restore [--drive PATH] [--mirror]
+
+save copies ~/Backups to the Backups folder on a USB drive; restore
+copies a drive's Backups folder to ~/Backups.
+
+  --drive PATH     use this mounted drive (repeatable for save)
+  --all            save: write to every drive without choosing
+  --yes            do not ask before copying
+  --force          with --yes, go ahead when the destination looks newer
+  --mirror         after copying, delete files found only at the
+                   destination
+  --delete-extras  with --yes and --mirror, delete without asking
+
+With one drive plugged in it is used; with several you choose by number.
+Only add and update: a newer file is never replaced by an older one, and
+a preview comes first. If the side you copy TO has newer files, you are
+probably going the wrong way: it says how many and asks again.
+
+--mirror makes the destination identical. It copies first, lists the
+files only the destination has, and deletes them after you type
+"delete". It refuses when the source is empty or when most of the
+destination would go. Deletion is permanent.
+TOPIC
+    ;;
+    apply) cat <<'TOPIC'
+./backups.sh apply [--clone-repos]
+
+Put what collect saved onto this machine; run it after restore. It asks
+once, then:
+
+  bookmarks     replace the browser's with the saved ones (the old file
+                is kept as Bookmarks.before-apply); the browser must be
+                closed, and it offers to close it for you
+  fonts         installed into ~/.local/share/fonts
+  Git, SSH      identity files and SSH config installed if missing;
+                known hosts added without duplicates
+  repositories  missing ones listed; --clone-repos clones them
+
+Everything except bookmarks only fills in what is missing.
+TOPIC
+    ;;
+    *) return 1 ;;
+  esac
+}
+
+help_all() {
+  help_menu
+  local topic
+  for topic in prepare collect status save apply; do
+    printf '\n%s\n\n' '------------------------------------------------------------------------'
+    help_topic "$topic"
+  done
+  cat <<'TOPIC'
+
+------------------------------------------------------------------------
+
+Exit codes: 0 done or declined, 1 not enough space or a step failed,
+2 wrong arguments or a choice was needed, 3 stopped at a safety check,
+4 something missing (drive, folder, tool, or administrator rights).
+
+This is a manual command; ./install.sh never runs it. Nothing from
+~/Backups is ever written into this repository.
+TOPIC
+}
+
+# show_help [TOPIC]: the menu, one command, or everything.
+show_help() {
+  case "${1:-}" in
+    '') help_menu ;;
+    all) help_all ;;
+    *) help_topic "$1" || { printf 'No help for "%s".\n\n' "$1" >&2; help_menu >&2; exit 2; } ;;
+  esac
+}
 die() { printf '%s\n' "$1" >&2; exit "${2:-1}"; }
 case "${1:-}" in prepare|collect|apply|list|--list|''|help|-h|--help) ;; *) command -v rsync >/dev/null 2>&1 || die 'rsync is required.' 4 ;; esac
 
@@ -103,6 +184,10 @@ detect_drives() {
 
 action="${1:-}"
 (($#)) && shift
+case "$action" in
+  ''|help|-h|--help) show_help "${1:-}"; exit 0 ;;
+  list|--list) help_menu; exit 0 ;;
+esac
 drives=()
 assume_yes=false
 all_drives=false
@@ -124,16 +209,15 @@ while (($#)); do
     --clone-repos) clone_repos=true ;;
     --label) [[ $# -ge 2 ]] || die 'Missing value for --label' 2; label="$2"; shift ;;
     --erase-ok) erase_ok=true ;;
-    *) usage >&2; exit 2 ;;
+    -h|--help) show_help "$action"; exit 0 ;;
+    *) printf 'Unknown option: %s\n\n' "$1" >&2; show_help "$action" >&2; exit 2 ;;
   esac
   shift
 done
 case "$action" in
   status|save|restore) ;;
   collect|apply|prepare) ;;
-  list|--list) list_commands; exit 0 ;;
-  ''|help|-h|--help) usage; exit 0 ;;
-  *) usage >&2; exit 2 ;;
+  *) printf 'Unknown command: %s\n\n' "$action" >&2; help_menu >&2; exit 2 ;;
 esac
 
 confirm() {

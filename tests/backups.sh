@@ -19,7 +19,7 @@ run() {
 }
 
 run 0
-grep -q 'backups.sh save' "$fixture/output" || fail 'no arguments must print help'
+grep -Eq '^  [0-9] save ' "$fixture/output" || fail 'no arguments must print help'
 run 2 bogus
 run 2 save --bogus
 # Without a terminal nothing is copied unless --yes is given.

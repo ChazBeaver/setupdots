@@ -262,8 +262,9 @@ folder is ever stored in this repository.
 
 | Command | What it does |
 | --- | --- |
-| `./backups.sh list` | Print a short menu of the commands and main options (also `--list`). |
-| `./backups.sh --help` | Print the full explanation (also `help`, `-h`, or no words). |
+| `./backups.sh` | Print the short menu of commands, in the order they are used (also `help`, `-h`, `--help`). |
+| `./backups.sh help COMMAND` | Explain one command in full: its options, warnings, and what it changes (also `COMMAND --help`). |
+| `./backups.sh help all` | Print every command's explanation, the exit codes, and the safety notes. |
 | `./backups.sh prepare` | **Erase** one USB drive and format it for backups: one exFAT partition labelled `BACKUP` with an empty `Backups` folder, ready for `save`. |
 | `./backups.sh collect` | Refresh `~/Backups` from this machine: bookmarks, extension list, repository list, Git identity, SSH settings, fonts, keyboard firmware, and a start page. Needs no drive. |
 | `./backups.sh status` | List the drives found, their size and free space, and how many files differ in each direction. Changes nothing. |
