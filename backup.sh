@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 IFS=$'\n\t'
-# Copy your private ~/Backups folder to and from USB drives.
+# Copy your private ~/Backups folder to and from USB drives, and write
+# installer images to them.
 # ./backup.sh prints the commands; ./backup.sh help COMMAND explains one,
 # and ./backup.sh help all explains everything (see the help section below).
 # This is a manual command; ./install.sh never runs it. Nothing from ~/Backups
@@ -21,14 +22,16 @@ help_menu() {
   cat <<'MENU'
 Backups: copy ~/Backups to and from USB drives
 
+  For a new machine:
+  0 write-image  ERASE a USB drive and write an installer image to it
   On this machine:
-  1 prepare    ERASE a new USB drive and format it for backups
-  2 collect    refresh ~/Backups from this machine
-  3 status     show drives and what differs (changes nothing)
-  4 save       copy ~/Backups to the USB drive
+  1 prepare      ERASE a new USB drive and format it for backups
+  2 collect      refresh ~/Backups from this machine
+  3 status       show drives and what differs (changes nothing)
+  4 save         copy ~/Backups to the USB drive
   On another machine:
-  5 restore    copy the USB drive's Backups folder to ~/Backups
-  6 apply      put what collect saved onto this machine
+  5 restore      copy the USB drive's Backups folder to ~/Backups
+  6 apply        put what collect saved onto this machine
 
 Prepare is needed once per drive; after that, run 2 to 4 regularly.
 More: ./backup.sh help COMMAND   (or: help all)
@@ -37,6 +40,32 @@ MENU
 
 help_topic() {
   case "$1" in
+    write-image) cat <<'TOPIC'
+./backup.sh write-image [--image FILE] [--drive DEVICE]
+
+ERASE one USB drive and write a bootable image (an ISO) to it, to
+install a new machine from.
+
+  --image FILE     the image to write (default: the newest Omarchy ISO
+                   in ~/Downloads)
+  --drive DEVICE   the drive to write: a device such as /dev/sdb, or
+                   the folder it is mounted at
+  --yes --erase-ok write without asking; warnings also need --force;
+                   without --image, --yes also downloads a newer ISO
+
+Without --image it looks for omarchy-VERSION-x86.iso in ~/Downloads
+and checks omarchy.org for a newer one, offering to download it. ARM
+images, or any other ISO, need --image.
+
+The image is compared with its published SHA-256 (FILE.sha256 beside
+it, or the one on iso.omarchy.org) before anything is erased; a
+mismatch stops it, and an image with no checksum is a warning. Drives
+are chosen and confirmed as in prepare: only safe USB drives, warnings
+about what is on them, and nothing erased until you type "erase". An
+old installer drive needs no warning: nothing else can be on it.
+After writing, the drive is read back and compared with the image.
+TOPIC
+    ;;
     prepare) cat <<'TOPIC'
 ./backup.sh prepare [--drive DEVICE] [--label NAME]
 
@@ -143,7 +172,7 @@ TOPIC
 help_all() {
   help_menu
   local topic
-  for topic in prepare collect status save apply; do
+  for topic in write-image prepare collect status save apply; do
     printf '\n%s\n\n' '------------------------------------------------------------------------'
     help_topic "$topic"
   done
@@ -169,7 +198,7 @@ show_help() {
   esac
 }
 die() { printf '%s\n' "$1" >&2; exit "${2:-1}"; }
-case "${1:-}" in prepare|collect|apply|list|--list|''|help|-h|--help) ;; *) command -v rsync >/dev/null 2>&1 || die 'rsync is required.' 4 ;; esac
+case "${1:-}" in write-image|prepare|collect|apply|list|--list|''|help|-h|--help) ;; *) command -v rsync >/dev/null 2>&1 || die 'rsync is required.' 4 ;; esac
 
 # Mounted removable drives, one path per line.
 detect_drives() {
@@ -207,6 +236,7 @@ delete_ok=false
 clone_repos=false
 label=BACKUP
 erase_ok=false
+image=''
 while (($#)); do
   case "$1" in
     --drive) [[ $# -ge 2 ]] || die 'Missing value for --drive' 2; drives+=("${2%/}"); named=true; shift ;;
@@ -218,6 +248,7 @@ while (($#)); do
     --clone-repos) clone_repos=true ;;
     --label) [[ $# -ge 2 ]] || die 'Missing value for --label' 2; label="$2"; shift ;;
     --erase-ok) erase_ok=true ;;
+    --image) [[ $# -ge 2 ]] || die 'Missing value for --image' 2; image="$2"; shift ;;
     -h|--help) show_help "$action"; exit 0 ;;
     *) printf 'Unknown option: %s\n\n' "$1" >&2; show_help "$action" >&2; exit 2 ;;
   esac
@@ -225,7 +256,7 @@ while (($#)); do
 done
 case "$action" in
   status|save|restore) ;;
-  collect|apply|prepare) ;;
+  collect|apply|prepare|write-image) ;;
   *) printf 'Unknown command: %s\n\n' "$action" >&2; help_menu >&2; exit 2 ;;
 esac
 
@@ -477,37 +508,47 @@ prepare_candidates() {
   python3 -I "$script_dir/lib/usb_disks.py" "$@"
 }
 
-prepare() {
-  [[ "$all_drives" != true ]] || die 'prepare erases one drive at a time; --all cannot be used with it.' 2
-  (( ${#drives[@]} <= 1 )) || die 'prepare erases one drive at a time; name only one --drive.' 2
-  [[ "$label" =~ ^[A-Za-z0-9_-]{1,11}$ ]] || die "Label must be 1 to 11 letters, digits, - or _: $label" 2
-  local rows=() row
+# Fields of a drive row: device, bytes, model, partitions, mounts, files,
+# backup files, newest. Empty fields arrive as "-": read collapses
+# consecutive tabs.
+pick_row() {
+  IFS=$'\t' read -r device bytes model parts mounts files backups newest has_folder <<< "$1"
+  [[ "$mounts" != - ]] || mounts=''
+  [[ "$newest" != - ]] || newest=''
+}
+summary() { pick_row "$1"; printf '%s  %s %s  [%s]  %s' "$device" "$(human_size "$bytes")" "$model" "$parts" \
+  "$([[ "$files" == 0 ]] && printf 'empty' || printf '%s file(s)' "$files")"; }
+
+# drive_rows: fill rows[] with the drives that may be erased: the one named
+# with --drive, or every candidate. Erasing commands take one drive only.
+drive_rows() {
+  [[ "$all_drives" != true ]] || die "$action erases one drive at a time; --all cannot be used with it." 2
+  (( ${#drives[@]} <= 1 )) || die "$action erases one drive at a time; name only one --drive." 2
+  local row
+  rows=()
   if (( ${#drives[@]} )); then
     row="$(prepare_candidates "${drives[0]}")" || exit 4
-    [[ -n "$row" ]] || die "${drives[0]} is not a USB drive that can be prepared." 4
+    [[ -n "$row" ]] || die "${drives[0]} is not a USB drive that can be erased." 4
     rows=("$row")
   else
     while IFS= read -r row; do [[ -z "$row" ]] || rows+=("$row"); done < <(prepare_candidates)
   fi
-  (( ${#rows[@]} )) || die 'No USB drive found that could be prepared. Internal disks and drives this system is using are never listed.' 4
+  (( ${#rows[@]} )) || die 'No USB drive found that could be erased. Internal disks and drives this system is using are never listed.' 4
+  # Without a terminal there is no one to choose; say so before any download.
+  (( ${#rows[@]} == 1 )) || [[ -t 0 ]] || die 'Several USB drives are plugged in. Name one with --drive DEVICE.' 2
+}
 
-  # Fields: device, bytes, model, partitions, mounts, files, backup files, newest.
-  local device bytes model parts mounts files backups newest has_folder
-  # Empty fields arrive as "-": read collapses consecutive tabs.
-  pick_row() {
-    IFS=$'\t' read -r device bytes model parts mounts files backups newest has_folder <<< "$1"
-    [[ "$mounts" != - ]] || mounts=''
-    [[ "$newest" != - ]] || newest=''
-  }
-  summary() { pick_row "$1"; printf '%s  %s %s  [%s]  %s' "$device" "$(human_size "$bytes")" "$model" "$parts" \
-    "$([[ "$files" == 0 ]] && printf 'empty' || printf '%s file(s)' "$files")"; }
-
+# choose_drive QUESTION: pick one of rows[] (asking when there are several),
+# then say what is on it and what would be lost. Sets the row fields and
+# $warnings, the number of reasons to stop before erasing.
+choose_drive() {
+  local row
   if (( ${#rows[@]} > 1 )); then
     [[ -t 0 ]] || die 'Several USB drives are plugged in. Name one with --drive DEVICE.' 2
     printf 'More than one USB drive is plugged in:\n'
     local number=0 answer
     for row in "${rows[@]}"; do number=$((number + 1)); printf '  %s) %s\n' "$number" "$(summary "$row")"; done
-    printf 'Erase and prepare which ONE? Type its number, or press Enter to cancel: '
+    printf '%s which ONE? Type its number, or press Enter to cancel: ' "$1"
     IFS= read -r answer || answer=''
     [[ -n "$answer" ]] || die 'Cancelled; nothing was changed.' 0
     [[ "$answer" =~ ^[0-9]+$ && "$answer" -ge 1 && "$answer" -le ${#rows[@]} ]] || die "Not one of the listed numbers: $answer. Nothing was changed." 2
@@ -518,7 +559,7 @@ prepare() {
   pick_row "$row"
 
   # Say exactly what will be lost, loudest first.
-  local warnings=0
+  warnings=0
   printf '\nAbout to ERASE this drive:\n  %s\n  %s %s\n  Holds: %s\n' "$device" "$(human_size "$bytes")" "$model" "$parts"
   if [[ -n "$mounts" ]]; then
     printf '  Mounted at: %s\n' "$(printf '%s' "$mounts" | tr '\037' ',' | sed 's/,/, /g')"
@@ -529,7 +570,10 @@ prepare() {
     printf '.\n  If it is your only other copy, keep it and use a different drive.\n'
     warnings=$((warnings + 1))
   fi
-  if [[ "$files" != 0 ]]; then
+  if [[ "$parts" == *'(iso9660'* ]]; then
+    # A written image is read-only: it holds nothing that is not in its ISO.
+    printf '  It is an installer drive written from an image; nothing else is on it.\n'
+  elif [[ "$files" != 0 ]]; then
     printf '\n  WARNING: %s file(s) on it will be destroyed. Top level:\n' "$files"
     printf '%s\n' "$mounts" | tr '\037' '\n' | while IFS= read -r mount; do
       [[ -n "$mount" ]] || continue
@@ -544,18 +588,21 @@ prepare() {
     printf '\n  WARNING: it is larger than 1 TB, which is more like an external hard drive\n  than a USB stick. Make sure it is not a drive you use for something else.\n'
     warnings=$((warnings + 1))
   fi
-  if (( ! warnings )); then
+  if (( ! warnings )) && [[ "$parts" != *'(iso9660'* ]]; then
     if [[ "$has_folder" == 1 ]]; then
       printf '  It is empty apart from an empty %s folder, so it looks prepared already.\n' "$folder"
     else
       printf '  It is empty.\n'
     fi
   fi
-  printf '\n  It will become one exFAT partition labelled %s with an empty %s folder.\n  Everything on it now is permanently erased; this cannot be undone.\n' "$label" "$folder"
+}
 
+# erase_consent: typed "erase", or --yes with --erase-ok (and --force when
+# there are warnings). Exits without changing anything otherwise.
+erase_consent() {
   if [[ "$assume_yes" == true ]]; then
     [[ "$erase_ok" == true ]] || die 'Stopped before erasing. Add --erase-ok to allow it with --yes.' 3
-    (( warnings == 0 )) || [[ "$force" == true ]] || die 'Stopped: the drive is not empty. Add --force as well to erase it anyway.' 3
+    (( warnings == 0 )) || [[ "$force" == true ]] || die 'Stopped: there are warnings above. Add --force as well to erase it anyway.' 3
   else
     [[ -t 0 ]] || die 'Not run from a terminal; nothing was erased.' 2
     local reply
@@ -563,6 +610,15 @@ prepare() {
     IFS= read -r reply || reply=''
     [[ "$reply" == erase ]] || die 'Cancelled; nothing was changed.' 0
   fi
+}
+
+prepare() {
+  [[ "$label" =~ ^[A-Za-z0-9_-]{1,11}$ ]] || die "Label must be 1 to 11 letters, digits, - or _: $label" 2
+  local rows=() device bytes model parts mounts files backups newest has_folder warnings
+  drive_rows
+  choose_drive 'Erase and prepare'
+  printf '\n  It will become one exFAT partition labelled %s with an empty %s folder.\n  Everything on it now is permanently erased; this cannot be undone.\n' "$label" "$folder"
+  erase_consent
 
   if [[ "$(uname -s)" == Darwin ]]; then
     diskutil unmountDisk "$device" >/dev/null || die "Could not unmount $device. Close any files open on it and try again." 1
@@ -576,25 +632,36 @@ prepare() {
   printf '\nReady: %s is mounted at %s with an empty %s folder.\nNext: ./backup.sh save --drive "%s"\n' "$device" "$prepared" "$folder" "$prepared"
 }
 
-# prepare_linux DISK: unmount, wipe, partition, format, and mount it again.
-# Sets $prepared to the new mount point.
-prepare_linux() {
-  local disk="$1" part sudo_cmd mount_line tries
-  for tool in wipefs sfdisk mkfs.exfat udisksctl; do
-    command -v "$tool" >/dev/null 2>&1 || die "$tool is needed to prepare drives (install exfatprogs, util-linux, and udisks2)." 4
-  done
+# sudo_once MESSAGE: ask for the sudo password once (never without a
+# terminal) and set sudo_cmd for the commands that follow.
+sudo_once() {
   if [[ -t 0 ]]; then sudo_cmd=(sudo); else sudo_cmd=(sudo -n); fi
-  printf '\nErasing %s (your sudo password may be asked for once).\n' "$disk"
+  printf '\n%s (your sudo password may be asked for once).\n' "$1"
   "${sudo_cmd[@]}" -v || die 'Administrator rights are needed to erase a drive; nothing was changed.' 4
+}
 
-  # Unmount every partition; a busy one stops everything before any change.
-  lsblk -rno PATH,MOUNTPOINT "$disk" 2>/dev/null | awk 'NF > 1 {print $1}' | while IFS= read -r part; do
+# unmount_disk DISK: unmount every partition; a busy one stops everything
+# before any change.
+unmount_disk() {
+  local part
+  lsblk -rno PATH,MOUNTPOINT "$1" 2>/dev/null | awk 'NF > 1 {print $1}' | while IFS= read -r part; do
     udisksctl unmount -b "$part" >/dev/null 2>&1 || "${sudo_cmd[@]}" umount "$part" ||
       { printf 'Could not unmount %s. Close any files open on it and try again.\n' "$part" >&2; exit 1; }
   done || die 'Nothing was erased.' 1
-  if lsblk -rno MOUNTPOINT "$disk" 2>/dev/null | grep -q .; then
-    die "$disk is still mounted; nothing was erased." 1
+  if lsblk -rno MOUNTPOINT "$1" 2>/dev/null | grep -q .; then
+    die "$1 is still mounted; nothing was erased." 1
   fi
+}
+
+# prepare_linux DISK: unmount, wipe, partition, format, and mount it again.
+# Sets $prepared to the new mount point.
+prepare_linux() {
+  local disk="$1" part mount_line tries
+  for tool in wipefs sfdisk mkfs.exfat udisksctl; do
+    command -v "$tool" >/dev/null 2>&1 || die "$tool is needed to prepare drives (install exfatprogs, util-linux, and udisks2)." 4
+  done
+  sudo_once "Erasing $disk"
+  unmount_disk "$disk"
 
   # wipefs reports re-reading the partition table even when that succeeds;
   # show its output only when it fails.
@@ -648,6 +715,166 @@ prepare_linux() {
     [[ -n "$prepared" ]] || die "Formatted, but could not mount $part: $mount_line" 1
   fi
   printf 'Formatted %s as exFAT, labelled %s.\n' "$part" "$label"
+}
+
+# ------------------------------------------------------------ write-image
+# Erase one USB drive and write a bootable image (an ISO) to it, byte for
+# byte. Without --image it uses the newest Omarchy ISO in ~/Downloads, or
+# offers to download the latest from omarchy.org. The image is checked
+# against its published SHA-256 before anything is erased, and the drive is
+# read back and compared after writing.
+
+downloads_dir="${SETUPDOTS_DOWNLOADS_DIR:-$HOME/Downloads}"
+omarchy_site=https://omarchy.org/
+omarchy_isos=https://iso.omarchy.org
+
+sha256_of() {
+  if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | awk '{print $1}'
+  else shasum -a 256 "$1" | awk '{print $1}'; fi
+}
+file_bytes() { wc -c < "$1" | tr -d ' '; }
+
+# image_label FILE: an ISO's volume name (such as OMARCHY_202608), or nothing.
+image_label() {
+  [[ "$(dd if="$1" bs=1 skip=32769 count=5 2>/dev/null)" == CD001 ]] || return 0
+  dd if="$1" bs=1 skip=32808 count=32 2>/dev/null | tr -d '\000' | sed 's/ *$//'
+}
+
+# latest_omarchy_url: the x86 ISO omarchy.org links to now, or nothing when
+# it cannot be reached. ISOs for x86 PCs; ARM ones need --image.
+latest_omarchy_url() {
+  command -v curl >/dev/null 2>&1 || return 0
+  curl -fsSL --max-time 20 "$omarchy_site" 2>/dev/null |
+    grep -oE "${omarchy_isos//./\\.}/omarchy-[0-9][0-9A-Za-z.]*-x86\\.iso" | head -1 || true
+}
+
+newest_local_omarchy() {
+  [[ -d "$downloads_dir" ]] || return 0
+  ls -1 "$downloads_dir" 2>/dev/null | grep -E '^omarchy-[0-9][0-9A-Za-z.]*-x86\.iso$' | sort -V | tail -1 |
+    while IFS= read -r name; do printf '%s/%s\n' "$downloads_dir" "$name"; done || true
+}
+
+# download URL: save URL and its .sha256 into ~/Downloads, resuming a partial
+# download. Prints the saved path.
+download() {
+  local url="$1" name
+  name="${url##*/}"
+  command -v curl >/dev/null 2>&1 || die 'curl is needed to download an image.' 4
+  mkdir -p "$downloads_dir"
+  printf 'Downloading %s to %s\n' "$name" "$downloads_dir" >&2
+  curl -fL --progress-bar -C - -o "$downloads_dir/$name.part" "$url" >&2 ||
+    die "The download failed; run write-image again to resume it." 1
+  mv "$downloads_dir/$name.part" "$downloads_dir/$name"
+  curl -fsSL --max-time 30 -o "$downloads_dir/$name.sha256" "$url.sha256" 2>/dev/null || rm -f "$downloads_dir/$name.sha256"
+  printf '%s/%s\n' "$downloads_dir" "$name"
+}
+
+# pick_image: set $image from --image, ~/Downloads, or a download.
+pick_image() {
+  if [[ -n "$image" ]]; then
+    [[ -f "$image" ]] || die "No such image: $image" 4
+    return 0
+  fi
+  local here latest
+  here="$(newest_local_omarchy)"
+  latest="$(latest_omarchy_url)"
+  if [[ -n "$latest" && "${here##*/}" != "${latest##*/}" ]]; then
+    if [[ -n "$here" ]]; then
+      printf 'A newer Omarchy image is available: %s (you have %s).\n' "${latest##*/}" "${here##*/}"
+    else
+      printf 'No Omarchy image in %s. The latest is %s.\n' "$downloads_dir" "${latest##*/}"
+    fi
+    local answer=n
+    if [[ "$assume_yes" == true ]]; then answer=y
+    elif [[ -t 0 ]]; then printf 'Download it now? [y/N] '; IFS= read -r answer || answer=n; fi
+    if [[ "$answer" == y || "$answer" == Y || "$answer" == yes ]]; then
+      image="$(download "$latest")" || exit $?
+      return 0
+    fi
+    [[ -n "$here" ]] || die 'Nothing was written. Download an image, or name one with --image FILE.' 0
+    printf 'Using %s.\n' "${here##*/}"
+  elif [[ -z "$here" ]]; then
+    die "No Omarchy image in $downloads_dir, and $omarchy_site could not be reached. Download one, or name one with --image FILE." 4
+  fi
+  image="$here"
+}
+
+# check_image: compare $image with its SHA-256, from FILE.sha256 beside it or,
+# for an Omarchy ISO, from iso.omarchy.org. Exits on a mismatch; adds a
+# warning when there is nothing to compare with.
+check_image() {
+  local name expected='' actual
+  name="${image##*/}"
+  if [[ -f "$image.sha256" ]]; then
+    expected="$(awk 'NR == 1 {print $1}' "$image.sha256")"
+  elif [[ "$name" == omarchy-*.iso ]] && command -v curl >/dev/null 2>&1; then
+    expected="$(curl -fsSL --max-time 30 "$omarchy_isos/$name.sha256" 2>/dev/null | awk 'NR == 1 {print $1}')" || expected=''
+  fi
+  if [[ -z "$expected" ]]; then
+    printf '\n  WARNING: no published checksum was found for %s, so it cannot be\n  checked. Write it only if you trust where it came from.\n' "$name"
+    image_warnings=1
+    return 0
+  fi
+  printf 'Checking %s against its published SHA-256...\n' "$name"
+  actual="$(sha256_of "$image")"
+  [[ "$actual" == "$expected" ]] || die "$name does not match its published SHA-256, so it is damaged or not the real file. Delete it and download it again; nothing was written." 3
+  printf '  It matches.\n'
+}
+
+write_image() {
+  local rows=() device bytes model parts mounts files backups newest has_folder warnings
+  local image_warnings=0 image_bytes vol
+  drive_rows   # first, so a missing drive is found before any download
+  pick_image
+  check_image
+  image_bytes="$(file_bytes "$image")"
+  vol="$(image_label "$image")"
+  choose_drive 'Erase and write the image to'
+  warnings=$((warnings + image_warnings))
+  (( image_bytes <= bytes )) || die "${image##*/} ($(human_size "$image_bytes")) does not fit on $device ($(human_size "$bytes")). Nothing was written." 1
+  if [[ -n "$vol" && "$parts" == *"$vol (iso9660"* ]]; then
+    printf '  It already holds an image named %s, probably this one; write it again\n  only if that copy does not boot.\n' "$vol"
+  fi
+  printf '\n  It will hold only %s (%s); the rest of the drive stays unused.\n  Everything on it now is permanently erased; this cannot be undone.\n' "${image##*/}" "$(human_size "$image_bytes")"
+  erase_consent
+
+  if [[ "$(uname -s)" == Darwin ]]; then
+    diskutil unmountDisk "$device" >/dev/null || die "Could not unmount $device. Close any files open on it and try again." 1
+    sudo_once "Writing to $device"
+    printf 'Writing; this takes a few minutes (press Ctrl-T to see progress).\n'
+    "${sudo_cmd[@]}" dd if="$image" of="${device/disk/rdisk}" bs=4m || die "Writing to $device failed; the drive is not usable. Run write-image again." 1
+    sync
+  else
+    local tool wiped
+    for tool in dd wipefs; do
+      command -v "$tool" >/dev/null 2>&1 || die "$tool is needed to write an image (install coreutils and util-linux)." 4
+    done
+    sudo_once "Writing to $device"
+    unmount_disk "$device"
+    # Remove the old partition tables, including the copy GPT keeps at the
+    # end of the drive, which the image does not overwrite.
+    wiped="$("${sudo_cmd[@]}" wipefs -a -q "$device" 2>&1)" || die "Wiping $device failed: $wiped" 1
+    printf 'Writing %s to %s; this takes a few minutes.\n' "${image##*/}" "$device"
+    "${sudo_cmd[@]}" dd if="$image" of="$device" bs=4M conv=fsync oflag=direct status=progress ||
+      die "Writing to $device failed; the drive is not usable. Run write-image again." 1
+    sync
+    command -v udevadm >/dev/null 2>&1 && "${sudo_cmd[@]}" udevadm settle 2>/dev/null || true
+  fi
+
+  printf 'Reading it back to check it...\n'
+  "${sudo_cmd[@]}" head -c "$image_bytes" "$device" | cmp -s - "$image" ||
+    die "What was read back from $device differs from ${image##*/}. The drive may be failing; try write-image again or use another drive." 1
+
+  # The desktop may have mounted the new partitions; release the drive.
+  if [[ "$(uname -s)" == Darwin ]]; then
+    diskutil eject "$device" >/dev/null 2>&1 || true
+  else
+    lsblk -rno PATH,MOUNTPOINT "$device" 2>/dev/null | awk 'NF > 1 {print $1}' | while IFS= read -r part; do
+      udisksctl unmount -b "$part" >/dev/null 2>&1 || true
+    done
+    command -v udisksctl >/dev/null 2>&1 && udisksctl power-off -b "$device" >/dev/null 2>&1 || true
+  fi
+  printf '\nReady: %s holds %s and matches it. Unplug it, then boot\nthe new machine from it. After installing, clone setupdots and run\n./backup.sh restore and ./backup.sh apply.\n' "$device" "${image##*/}"
 }
 
 # ---------------------------------------------------------------- collect
@@ -828,6 +1055,10 @@ if [[ "$action" == apply ]]; then
 fi
 if [[ "$action" == prepare ]]; then
   prepare
+  exit 0
+fi
+if [[ "$action" == write-image ]]; then
+  write_image
   exit 0
 fi
 if (( ${#drives[@]} == 0 )); then

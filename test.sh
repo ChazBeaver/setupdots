@@ -151,5 +151,6 @@ bash "$root/tests/unattended-sudo.sh"
 bash "$root/tests/backup.sh"
 bash "$root/tests/backup-collect.sh"
 bash "$root/tests/backup-prepare.sh"
+bash "$root/tests/backup-write-image.sh"
 
 python3 -B "$root/tests/coordinator.py"

@@ -35,7 +35,10 @@ by Agentdots; this file adds only Setupdots-specific rules.
   run `--mirror` or `--delete-extras` yourself. `prepare` erases a whole
   drive: never run it with `--erase-ok` yourself unless the user names that
   drive for erasing in that conversation, keep internal and in-use disks off
-  its list (`lib/usb_disks.py`), and keep its typed `erase` confirmation. Keep the README's operations
+  its list (`lib/usb_disks.py`), and keep its typed `erase` confirmation.
+  `write-image` shares that drive selection and consent and the same rule:
+  never run it with `--erase-ok` yourself, and keep its SHA-256 check before
+  any erase and its read-back after writing. Keep the README's operations
   tables in step with the script. `collect` reads the machine and writes only
   into `~/Backups`; it must never copy an SSH key, public or private, and
   never write what it gathers anywhere in this repository.

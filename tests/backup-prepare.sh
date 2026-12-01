@@ -111,7 +111,7 @@ grep -q 'Stopped before erasing. Add --erase-ok' "$fx/output" || fail '--yes alo
 grep -q 'holds a BACKUP: 1 file' "$fx/output" || fail 'the backup on the drive was not warned about'
 grep -q '2 file(s) on it will be destroyed' "$fx/output" && grep -q 'holiday.jpg' "$fx/output" || fail 'the files on the drive were not listed'
 run 3 --yes --erase-ok
-grep -q 'not empty. Add --force' "$fx/output" || fail 'a drive with files was erased without --force'
+grep -q 'there are warnings above. Add --force' "$fx/output" || fail 'a drive with files was erased without --force'
 untouched 'a drive was erased without full consent'
 # Found by its mounted folder as well as by device.
 run 3 --drive "$media/OLD" --yes
@@ -156,7 +156,7 @@ reset locked
 : > "$fx/mounted"
 run 3 --yes --erase-ok
 grep -q 'could not be read here' "$fx/output" || fail 'unreadable contents were not warned about'
-grep -q 'not empty. Add --force' "$fx/output" || fail 'an unreadable drive was erased without --force'
+grep -q 'there are warnings above. Add --force' "$fx/output" || fail 'an unreadable drive was erased without --force'
 untouched 'an unreadable drive was erased without --force'
 
 # A drive holding only an empty Backups folder says it looks prepared.

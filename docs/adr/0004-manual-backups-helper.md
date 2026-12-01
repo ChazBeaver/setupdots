@@ -75,3 +75,11 @@ the user accepts.
 
 The command was renamed from `backups.sh` to `backup.sh`, so it reads as a verb
 with its actions (`./backup.sh save`). The `~/Backups` folder keeps its name.
+
+`write-image` was added the same day: it writes an installer ISO (by default
+the latest Omarchy x86 ISO) to a USB drive, as step 0 of setting up a new
+machine. It lives here rather than in a second command because it needs the
+same safe drive list, warnings, and typed consent as `prepare`. The image is
+checked against its published SHA-256 before the drive is erased and read
+back after writing. A stick is either an installer or a backup drive, never
+both: rewriting the image would destroy a backup kept beside it.

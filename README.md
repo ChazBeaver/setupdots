@@ -22,6 +22,7 @@ Pi, or other-Linux installation has been verified; evidence so far is fixtures.
 | `./plan.sh --non-interactive --build BUILD` | Preview a build without changing anything. |
 | `./prepare-system.sh` | Omarchy only: run the system update before installing. |
 | `./doctor.sh` | Read-only health check of what was installed. |
+| `./backup.sh write-image` | Write the latest Omarchy installer (or any ISO) to a USB drive. |
 | `./backup.sh collect` | Refresh `~/Backups` from this machine (bookmarks, repository list, SSH and Git settings, fonts). |
 | `./backup.sh apply` | Put those saved settings back onto a machine. |
 | `./backup.sh status`, `save`, `restore` | Copy your private `~/Backups` folder to and from USB drives. |
@@ -254,7 +255,8 @@ machine. Each repository remains responsible for registering itself there.
 
 ## Private data: `backup.sh`
 
-`./backup.sh` copies your private `~/Backups` folder to and from USB drives.
+`./backup.sh` copies your private `~/Backups` folder to and from USB drives,
+and writes installer images to them.
 It is a manual command: the installer never runs it, and nothing from that
 folder is ever stored in this repository.
 
@@ -265,6 +267,7 @@ folder is ever stored in this repository.
 | `./backup.sh` | Print the short menu of commands, in the order they are used (also `help`, `-h`, `--help`). |
 | `./backup.sh help COMMAND` | Explain one command in full: its options, warnings, and what it changes (also `COMMAND --help`). |
 | `./backup.sh help all` | Print every command's explanation, the exit codes, and the safety notes. |
+| `./backup.sh write-image` | **Erase** one USB drive and write a bootable image to it: the newest Omarchy ISO in `~/Downloads` (offering to download the latest), or `--image FILE`. |
 | `./backup.sh prepare` | **Erase** one USB drive and format it for backups: one exFAT partition labelled `BACKUP` with an empty `Backups` folder, ready for `save`. |
 | `./backup.sh collect` | Refresh `~/Backups` from this machine: bookmarks, extension list, repository list, Git identity, SSH settings, fonts, keyboard firmware, and a start page. Needs no drive. |
 | `./backup.sh status` | List the drives found, their size and free space, and how many files differ in each direction. Changes nothing. |
@@ -276,7 +279,7 @@ folder is ever stored in this repository.
 
 | Option | Effect |
 | --- | --- |
-| `--drive PATH` | Use this mounted drive instead of detecting drives. Repeat it for several. With `prepare` it may also be a device such as `/dev/sdb`. |
+| `--drive PATH` | Use this mounted drive instead of detecting drives. Repeat it for several. With `prepare` and `write-image` it may also be a device such as `/dev/sdb`. |
 | `--all` | With `save`: write to every detected drive without choosing. |
 | `--yes` | Do not ask before copying. |
 | `--force` | With `--yes`: also go ahead when the destination looks newer. |
@@ -284,7 +287,8 @@ folder is ever stored in this repository.
 | `--delete-extras` | With `--yes` and `--mirror`: allow that deletion without asking. |
 | `--clone-repos` | With `apply`: clone the saved repositories that are missing on this machine. |
 | `--label NAME` | With `prepare`: the drive's new name, 1 to 11 letters, digits, `-` or `_` (default `BACKUP`). |
-| `--erase-ok` | With `--yes` and `prepare`: allow erasing without asking. A drive that is not empty also needs `--force`. |
+| `--image FILE` | With `write-image`: the image to write instead of the newest Omarchy ISO in `~/Downloads`. |
+| `--erase-ok` | With `--yes` and `prepare` or `write-image`: allow erasing without asking. Any warning (a drive that is not empty, an image with no checksum) also needs `--force`. |
 
 ### What `collect` gathers
 
@@ -394,15 +398,37 @@ exFAT is used because Linux, macOS, and Windows can all read and write it, and
 it has no 4 GB file-size limit. On macOS the same steps use `diskutil
 eraseDisk` (not yet tried on a Mac).
 
+### Writing an installer with `write-image`
+
+`./backup.sh write-image` makes the USB stick a new machine is installed
+from, replacing `dd` by hand:
+
+1. It picks the image: `--image FILE`, or the newest `omarchy-VERSION-x86.iso`
+   in `~/Downloads`. It checks omarchy.org for a newer version and offers to
+   download it (with `.sha256` beside it); offline, it uses what is there.
+   ARM ISOs, or any other image, need `--image`.
+2. It compares the image with its published SHA-256 (`FILE.sha256` beside it,
+   or the one on `iso.omarchy.org`) before touching a drive. A mismatch stops
+   it; an image with no checksum is a warning.
+3. It lists and confirms drives exactly as `prepare` does (below). An old
+   installer stick needs no warning, since an image is read-only and holds
+   nothing else; when it already holds the same image, it says so.
+4. It asks for sudo once, unmounts the drive, wipes its old partition
+   tables, writes the image with `dd`, reads the drive back to compare it
+   with the image, and powers the drive off.
+
+The stick holds only the image; the rest stays unused. Keep installer and
+backup drives separate: rewriting the image would destroy a backup beside it.
+
 ### Exit codes
 
 | Code | Meaning |
 | --- | --- |
 | 0 | Done, nothing to do, or you declined a question. |
-| 1 | A drive did not have enough free space. |
+| 1 | A drive did not have enough free space, an image did not fit, or a step failed (such as a write that did not read back the same). |
 | 2 | Wrong arguments, or a choice was needed and none was given. |
-| 3 | Stopped at a safety check: the destination looked newer, a mirror deletion was refused or not allowed, or `prepare` was not allowed to erase. |
-| 4 | Something is missing: no drive, no `Backups` folder, a read-only drive, `rsync`, a disk tool, or administrator rights for `prepare`; or the named drive cannot be prepared. |
+| 3 | Stopped at a safety check: the destination looked newer, a mirror deletion was refused or not allowed, `prepare` or `write-image` was not allowed to erase, or an image did not match its checksum. |
+| 4 | Something is missing: no drive, no `Backups` folder, a read-only drive, `rsync`, a disk tool, an image, or administrator rights for `prepare` or `write-image`; or the named drive cannot be erased. |
 
 See [ADR-0004](docs/adr/0004-manual-backups-helper.md) for why this lives here.
 
