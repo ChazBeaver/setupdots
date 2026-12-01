@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 IFS=$'\n\t'
-# backups.sh against fixture folders standing in for ~/Backups and USB drives.
+# backup.sh against fixture folders standing in for ~/Backups and USB drives.
 # The real ~/Backups and any real drive are never read or written.
 repo="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 fixture="$(mktemp -d)"
@@ -14,7 +14,7 @@ printf 'vault\n' > "$home/passwords.kdbx"
 export SETUPDOTS_BACKUPS_DIR="$home" SETUPDOTS_BACKUP_DRIVES="$usb1:$usb2"
 run() {
   local expected="$1" status=0; shift
-  bash "$repo/backups.sh" "$@" > "$fixture/output" 2>&1 < /dev/null || status=$?
+  bash "$repo/backup.sh" "$@" > "$fixture/output" 2>&1 < /dev/null || status=$?
   [[ "$status" == "$expected" ]] || { cat "$fixture/output" >&2; fail "exit $status, expected $expected: $*"; }
 }
 
@@ -70,7 +70,7 @@ sleep 3; printf 'newer on the drive\n' > "$warn_usb/Backups/note.txt"
 warn() { local expected="$1"; shift; SETUPDOTS_BACKUPS_DIR="$warn_home" SETUPDOTS_BACKUP_DRIVES="$warn_usb" run "$expected" "$@"; }
 warn 3 save --yes
 grep -q 'WARNING: 1 file(s) at the destination are NEWER' "$fixture/output" || { cat "$fixture/output"; fail 'saving over a newer drive did not warn'; }
-grep -q 'backups.sh restore' "$fixture/output" || fail 'the warning did not name the other direction'
+grep -q 'backup.sh restore' "$fixture/output" || fail 'the warning did not name the other direction'
 [[ "$(cat "$warn_usb/Backups/note.txt")" == 'newer on the drive' ]] || fail 'a newer file on the drive was overwritten'
 warn 0 save --yes --force
 [[ "$(cat "$warn_usb/Backups/note.txt")" == 'newer on the drive' ]] || fail '--force overwrote a newer file'
@@ -78,16 +78,16 @@ warn 0 restore --yes
 [[ "$(cat "$warn_home/note.txt")" == 'newer on the drive' ]] || fail 'restore in the right direction did not copy'
 sleep 3; printf 'newer here\n' > "$warn_home/note.txt"
 warn 3 restore --yes
-grep -q 'WARNING: 1 file(s) at the destination are NEWER' "$fixture/output" && grep -q 'backups.sh save' "$fixture/output" || { cat "$fixture/output"; fail 'restoring over a newer local folder did not warn'; }
+grep -q 'WARNING: 1 file(s) at the destination are NEWER' "$fixture/output" && grep -q 'backup.sh save' "$fixture/output" || { cat "$fixture/output"; fail 'restoring over a newer local folder did not warn'; }
 [[ "$(cat "$warn_home/note.txt")" == 'newer here' ]] || fail 'a newer local file was overwritten'
 warn 0 save --yes
 grep -q 'WARNING' "$fixture/output" && fail 'a save in the right direction warned'
 # At a terminal the warning asks again; answering no copies nothing.
 printf 'added\n' > "$warn_usb/Backups/added.txt"
 sleep 3; printf 'newest here\n' > "$warn_home/note.txt"
-SETUPDOTS_BACKUPS_DIR="$warn_home" SETUPDOTS_BACKUP_DRIVES="$warn_usb" python3 -I "$repo/tests/terminal.py" "$repo/backups.sh" 'n\n' restore > "$fixture/session" 2>&1 && fail 'declining the warning reported success'
+SETUPDOTS_BACKUPS_DIR="$warn_home" SETUPDOTS_BACKUP_DRIVES="$warn_usb" python3 -I "$repo/tests/terminal.py" "$repo/backup.sh" 'n\n' restore > "$fixture/session" 2>&1 && fail 'declining the warning reported success'
 grep -q 'Continue in this direction anyway' "$fixture/session" && [[ ! -e "$warn_home/added.txt" ]] || { cat "$fixture/session"; fail 'declining the warning still copied'; }
-SETUPDOTS_BACKUPS_DIR="$warn_home" SETUPDOTS_BACKUP_DRIVES="$warn_usb" python3 -I "$repo/tests/terminal.py" "$repo/backups.sh" 'y\ny\n' restore > "$fixture/session" 2>&1 || { cat "$fixture/session"; fail 'accepting the warning failed'; }
+SETUPDOTS_BACKUPS_DIR="$warn_home" SETUPDOTS_BACKUP_DRIVES="$warn_usb" python3 -I "$repo/tests/terminal.py" "$repo/backup.sh" 'y\ny\n' restore > "$fixture/session" 2>&1 || { cat "$fixture/session"; fail 'accepting the warning failed'; }
 [[ -f "$warn_home/added.txt" && "$(cat "$warn_home/note.txt")" == 'newest here' ]] || fail 'accepting the warning did not copy the rest, or overwrote the newer file'
 
 # --mirror removes what exists only at the destination, after the copy, and
@@ -125,12 +125,12 @@ grep -q 'source is empty' "$fixture/output" && [[ -f "$mirror_usb/Backups/Docs/a
 rm -f -- "$mirror_usb/Backups/"extra-*.txt
 # At a terminal: the copy question, then a separate typed confirmation for deleting.
 printf 'stray again\n' > "$mirror_usb/Backups/stray2.txt"; printf 'e\n' > "$mirror_home/Docs/e.txt"
-SETUPDOTS_BACKUPS_DIR="$mirror_home" SETUPDOTS_BACKUP_DRIVES="$mirror_usb" python3 -I "$repo/tests/terminal.py" "$repo/backups.sh" 'y\n\n' save --mirror > "$fixture/session" 2>&1 || { cat "$fixture/session"; fail 'keeping the extras at the prompt failed'; }
+SETUPDOTS_BACKUPS_DIR="$mirror_home" SETUPDOTS_BACKUP_DRIVES="$mirror_usb" python3 -I "$repo/tests/terminal.py" "$repo/backup.sh" 'y\n\n' save --mirror > "$fixture/session" 2>&1 || { cat "$fixture/session"; fail 'keeping the extras at the prompt failed'; }
 [[ -f "$mirror_usb/Backups/stray2.txt" && -f "$mirror_usb/Backups/Docs/e.txt" ]] || fail 'pressing Enter at the delete prompt still deleted, or the copy did not happen'
 grep -q 'Kept; nothing was deleted' "$fixture/session" || fail 'keeping the extras was not confirmed'
-SETUPDOTS_BACKUPS_DIR="$mirror_home" SETUPDOTS_BACKUP_DRIVES="$mirror_usb" python3 -I "$repo/tests/terminal.py" "$repo/backups.sh" 'y\n' save --mirror > "$fixture/session" 2>&1 || true
+SETUPDOTS_BACKUPS_DIR="$mirror_home" SETUPDOTS_BACKUP_DRIVES="$mirror_usb" python3 -I "$repo/tests/terminal.py" "$repo/backup.sh" 'y\n' save --mirror > "$fixture/session" 2>&1 || true
 [[ -f "$mirror_usb/Backups/stray2.txt" ]] || fail 'answering y instead of typing delete removed files'
-SETUPDOTS_BACKUPS_DIR="$mirror_home" SETUPDOTS_BACKUP_DRIVES="$mirror_usb" python3 -I "$repo/tests/terminal.py" "$repo/backups.sh" 'delete\n' save --mirror > "$fixture/session" 2>&1 || { cat "$fixture/session"; fail 'typing delete failed'; }
+SETUPDOTS_BACKUPS_DIR="$mirror_home" SETUPDOTS_BACKUP_DRIVES="$mirror_usb" python3 -I "$repo/tests/terminal.py" "$repo/backup.sh" 'delete\n' save --mirror > "$fixture/session" 2>&1 || { cat "$fixture/session"; fail 'typing delete failed'; }
 [[ ! -e "$mirror_usb/Backups/stray2.txt" ]] || { cat "$fixture/session"; fail 'typing delete did not remove the extra'; }
 # A mirror towards a side with newer files stops at the warning, before deleting.
 sleep 3; printf 'newer on drive\n' > "$mirror_usb/Backups/Docs/a.txt"; printf 'stray 3\n' > "$mirror_usb/Backups/stray3.txt"
@@ -150,8 +150,8 @@ if [[ ! -w "$fixture/locked" ]]; then
 fi
 chmod 755 "$fixture/locked"
 # At a terminal, several drives are listed and chosen by number.
-choose() { # ANSWERS then backups.sh arguments; prints the session
-  python3 -I "$repo/tests/terminal.py" "$repo/backups.sh" "$@"
+choose() { # ANSWERS then backup.sh arguments; prints the session
+  python3 -I "$repo/tests/terminal.py" "$repo/backup.sh" "$@"
 }
 printf 'picked\n' > "$home/picked.txt"
 choose '2\ny\n' save > "$fixture/session" 2>&1 || { cat "$fixture/session"; fail 'choosing a drive by number failed'; }

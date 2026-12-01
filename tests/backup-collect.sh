@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 IFS=$'\n\t'
-# backups.sh collect against a fixture home. The real home, browser profile,
+# backup.sh collect against a fixture home. The real home, browser profile,
 # SSH folder, and ~/Backups are never read or written.
 repo="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 fixture="$(mktemp -d)"
@@ -37,7 +37,7 @@ git init -q --bare "$fixture/origin.git"
 git -C "$home/Projects/home/example" remote add origin "$fixture/origin.git"
 run() {
   local expected="$1" status=0; shift
-  bash "$repo/backups.sh" "$@" > "$fixture/output" 2>&1 < /dev/null || status=$?
+  bash "$repo/backup.sh" "$@" > "$fixture/output" 2>&1 < /dev/null || status=$?
   [[ "$status" == "$expected" ]] || { cat "$fixture/output" >&2; fail "exit $status, expected $expected: $*"; }
 }
 machine_dir() { find "$backups/Machines" -mindepth 1 -maxdepth 1 -type d | head -n 1; }
@@ -62,7 +62,7 @@ grep -Fxq $'user.email\tfixture@example.invalid' "$machine/git-identity.txt" || 
 [[ -z "$(find "$machine/ssh" -name 'id_*')" ]] || fail 'an SSH key was saved'
 # Fonts, firmware, the layout note, and the start page.
 [[ -f "$backups/Fonts/Custom/Example.ttf" && -f "$backups/Keyboard/firmware/zsa_voyager_layout.bin" && -f "$backups/Keyboard/layout.txt" ]] || fail 'fonts, firmware, or the layout note are missing'
-grep -q 'git clone' "$backups/START-HERE.md" && grep -q 'backups.sh restore' "$backups/START-HERE.md" || fail 'the start page lacks the clone or restore step'
+grep -q 'git clone' "$backups/START-HERE.md" && grep -q 'backup.sh restore' "$backups/START-HERE.md" || fail 'the start page lacks the clone or restore step'
 # Nothing in the source was changed.
 [[ -f "$home/.ssh/id_open" && -f "$profile/Bookmarks" && -z "$(git -C "$home/Projects/home/example" status --short)" ]] || fail 'collect changed the source'
 
@@ -70,7 +70,7 @@ grep -q 'git clone' "$backups/START-HERE.md" && grep -q 'backups.sh restore' "$b
 printf 'old key\n' > "$machine/ssh/id_old.pub"
 run 0 collect
 [[ ! -e "$machine/ssh/id_old.pub" ]] || fail 'a previously saved key was left in the backup'
-if bash "$repo/backups.sh" collect --with-ssh-keys > /dev/null 2>&1; then fail 'the removed --with-ssh-keys option is still accepted'; fi
+if bash "$repo/backup.sh" collect --with-ssh-keys > /dev/null 2>&1; then fail 'the removed --with-ssh-keys option is still accepted'; fi
 # A second run keeps the user's own layout note and updates generated files.
 printf 'https://layout.example.invalid/mine\n' > "$backups/Keyboard/layout.txt"
 run 0 collect

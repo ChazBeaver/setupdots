@@ -70,3 +70,8 @@ The public repository now names the `~/Backups` folder and the idea of USB
 drives, and nothing else about the data. The helper does not encrypt
 anything; a lost drive exposes whatever on it is not already encrypted, which
 the user accepts.
+
+## Later change (2026-11-30)
+
+The command was renamed from `backups.sh` to `backup.sh`, so it reads as a verb
+with its actions (`./backup.sh save`). The `~/Backups` folder keeps its name.

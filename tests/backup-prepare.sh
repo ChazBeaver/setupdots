@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# backups.sh prepare: lists only USB drives that are safe to erase, warns about
+# backup.sh prepare: lists only USB drives that are safe to erase, warns about
 # what is on them, needs explicit consent, and formats the chosen one. Every
 # disk tool is a stand-in; no real device is touched.
 set -euo pipefail
@@ -75,7 +75,7 @@ chmod +x "$bin"/*
 reset() { write_disks "${1:-sdz}"; echo "$media/OLD" > "$fx/mounted"; rm -f "$fx/calls"; touch "$fx/partitioned" "$fx/calls"; }
 run() { # EXPECTED-EXIT ARGS...
   local expected="$1" status=0; shift
-  PATH="$bin:$PATH" SETUPDOTS_MEDIA_ROOTS="$media" SETUPDOTS_MOUNT_WAIT=1 bash "$repo/backups.sh" prepare "$@" > "$fx/output" 2>&1 < /dev/null || status=$?
+  PATH="$bin:$PATH" SETUPDOTS_MEDIA_ROOTS="$media" SETUPDOTS_MOUNT_WAIT=1 bash "$repo/backup.sh" prepare "$@" > "$fx/output" 2>&1 < /dev/null || status=$?
   [[ "$status" == "$expected" ]] || fail "prepare $* exited $status, expected $expected"
 }
 untouched() { ! grep -qE '^(wipefs|sfdisk|mkfs.exfat)' "$fx/calls" || fail "$1"; }
@@ -130,14 +130,14 @@ grep -q '^sfdisk .*/dev/sdz label: gpt' "$fx/calls" || fail 'the drive was not g
 grep -q '^mkfs.exfat .*-L BACKUP /dev/sdz1' "$fx/calls" || fail 'the partition was not formatted as exFAT labelled BACKUP'
 [[ "$(awk '{print $1}' "$fx/calls" | grep -n '' | grep -E 'udisksctl|wipefs' | head -1)" == *udisksctl* ]] || fail 'the drive was wiped before it was unmounted'
 [[ -d "$media/BACKUP/Backups" ]] || fail 'the Backups folder was not created on the prepared drive'
-grep -q "Next: ./backups.sh save --drive \"$media/BACKUP\"" "$fx/output" || fail 'the next step was not given'
+grep -q "Next: ./backup.sh save --drive \"$media/BACKUP\"" "$fx/output" || fail 'the next step was not given'
 
 # The desktop mounting the new partition first is not a failure.
 reset
 rm -rf "$media/BACKUP"
 DESKTOP_WON=1 run 0 --yes --erase-ok --force
 [[ -d "$media/BACKUP/Backups" ]] || fail 'the Backups folder was not created when the desktop mounted the drive first'
-grep -q "Next: ./backups.sh save --drive \"$media/BACKUP\"" "$fx/output" || fail 'the next step was wrong when the desktop mounted the drive first'
+grep -q "Next: ./backup.sh save --drive \"$media/BACKUP\"" "$fx/output" || fail 'the next step was wrong when the desktop mounted the drive first'
 ! grep -q 'ioctl' "$fx/output" || fail 'wipefs noise was shown'
 
 # An old filesystem on the partition is wiped before repartitioning, and a
@@ -176,7 +176,7 @@ grep -q 'It is empty' "$fx/output" || fail 'an empty drive was not reported as e
 # Help: the menu by default (and for the old list words), one command in
 # full, or everything; all of it fits a narrow terminal.
 for word in '' help -h --help list --list; do
-  menu="$(bash "$repo/backups.sh" $word)"
+  menu="$(bash "$repo/backup.sh" $word)"
   for operation in collect apply status save restore prepare; do
     grep -Eq "^  [0-9] $operation " <<< "$menu" || fail "$word does not name $operation"
   done
@@ -184,18 +184,18 @@ for word in '' help -h --help list --list; do
   grep -q 'help COMMAND' <<< "$menu" || fail "$word does not say how to get more help"
 done
 for operation in prepare collect status save restore apply; do
-  topic="$(bash "$repo/backups.sh" help "$operation")"
-  grep -q "^./backups.sh $operation" <<< "$topic" || fail "help $operation does not explain $operation"
-  [[ "$(bash "$repo/backups.sh" "$operation" --help)" == "$topic" ]] || fail "$operation --help differs from help $operation"
+  topic="$(bash "$repo/backup.sh" help "$operation")"
+  grep -q "^./backup.sh $operation" <<< "$topic" || fail "help $operation does not explain $operation"
+  [[ "$(bash "$repo/backup.sh" "$operation" --help)" == "$topic" ]] || fail "$operation --help differs from help $operation"
 done
-grep -q 'type "erase"' <<< "$(bash "$repo/backups.sh" help prepare)" || fail 'help prepare does not explain the erase confirmation'
-all="$(bash "$repo/backups.sh" help all)"
+grep -q 'type "erase"' <<< "$(bash "$repo/backup.sh" help prepare)" || fail 'help prepare does not explain the erase confirmation'
+all="$(bash "$repo/backup.sh" help all)"
 for needle in 'ERASE one USB drive' 'Refresh ~/Backups' '--mirror makes' 'Put what collect saved' 'Exit codes'; do
   grep -qF -- "$needle" <<< "$all" || fail "help all is missing: $needle"
 done
 [[ "$(awk '{ if (length > m) m = length } END { print m }' <<< "$all")" -le 72 ]] || fail 'help all is wider than 72 columns'
 for wrong in 'help nope' 'bogus' 'save --bogus'; do
-  if bash "$repo/backups.sh" $wrong > /dev/null 2>&1; then fail "$wrong did not fail"; fi
+  if bash "$repo/backup.sh" $wrong > /dev/null 2>&1; then fail "$wrong did not fail"; fi
 done
 
 printf '%s\n' 'PASS: prepare lists only safe USB drives, warns about backups and files, needs explicit consent, and formats one drive for save'

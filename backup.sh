@@ -2,8 +2,8 @@
 set -euo pipefail
 IFS=$'\n\t'
 # Copy your private ~/Backups folder to and from USB drives.
-# ./backups.sh prints the commands; ./backups.sh help COMMAND explains one,
-# and ./backups.sh help all explains everything (see the help section below).
+# ./backup.sh prints the commands; ./backup.sh help COMMAND explains one,
+# and ./backup.sh help all explains everything (see the help section below).
 # This is a manual command; ./install.sh never runs it. Nothing from ~/Backups
 # is ever written into this repository. Written for Bash 3.2 for macOS too.
 
@@ -12,9 +12,9 @@ home_dir="${SETUPDOTS_BACKUPS_DIR:-$HOME/Backups}"
 folder=Backups
 
 # ------------------------------------------------------------------- help
-# ./backups.sh, help, -h, --help     the short menu
-# ./backups.sh help COMMAND          that command in full (or COMMAND --help)
-# ./backups.sh help all              everything
+# ./backup.sh, help, -h, --help     the short menu
+# ./backup.sh help COMMAND          that command in full (or COMMAND --help)
+# ./backup.sh help all              everything
 # list and --list still print the menu, for anyone used to them.
 
 help_menu() {
@@ -31,14 +31,14 @@ Backups: copy ~/Backups to and from USB drives
   6 apply      put what collect saved onto this machine
 
 Prepare is needed once per drive; after that, run 2 to 4 regularly.
-More: ./backups.sh help COMMAND   (or: help all)
+More: ./backup.sh help COMMAND   (or: help all)
 MENU
 }
 
 help_topic() {
   case "$1" in
     prepare) cat <<'TOPIC'
-./backups.sh prepare [--drive DEVICE] [--label NAME]
+./backup.sh prepare [--drive DEVICE] [--label NAME]
 
 ERASE one USB drive and format it for backups: one exFAT partition
 (readable on Linux, macOS, and Windows) with an empty Backups folder.
@@ -65,7 +65,7 @@ folder can mean a different drive next time.
 TOPIC
     ;;
     collect) cat <<'TOPIC'
-./backups.sh collect
+./backup.sh collect
 
 Refresh ~/Backups from this machine; needs no drive. Run it before save.
 
@@ -83,15 +83,15 @@ inside ~/Backups and replaces only files it generated itself.
 TOPIC
     ;;
     status) cat <<'TOPIC'
-./backups.sh status [--drive PATH]
+./backup.sh status [--drive PATH]
 
 Show each plugged-in drive (size, free space, whether it has a Backups
 folder) and how many files save or restore would copy. Changes nothing.
 TOPIC
     ;;
     save|restore) cat <<'TOPIC'
-./backups.sh save [--drive PATH] [--all] [--mirror]
-./backups.sh restore [--drive PATH] [--mirror]
+./backup.sh save [--drive PATH] [--all] [--mirror]
+./backup.sh restore [--drive PATH] [--mirror]
 
 save copies ~/Backups to the Backups folder on a USB drive; restore
 copies a drive's Backups folder to ~/Backups.
@@ -120,7 +120,7 @@ destination would go. Deletion is permanent.
 TOPIC
     ;;
     apply) cat <<'TOPIC'
-./backups.sh apply [--clone-repos]
+./backup.sh apply [--clone-repos]
 
 Put what collect saved onto this machine; run it after restore. It asks
 once, then:
@@ -319,7 +319,7 @@ apply() {
   kind="$(machine_kind)"
   out="$home_dir/Machines/$kind"
   today="$(date +%Y-%m-%d)"
-  [[ -d "$home_dir" ]] || die "Nothing to apply: $home_dir does not exist. Run ./backups.sh restore first." 4
+  [[ -d "$home_dir" ]] || die "Nothing to apply: $home_dir does not exist. Run ./backup.sh restore first." 4
   printf 'Applying %s to this machine (%s)\n' "$home_dir" "$kind"
   confirm 'Fill in what is missing on this machine?' || { printf 'Nothing was changed.\n'; return 0; }
 
@@ -361,7 +361,7 @@ apply() {
     rm -f -- "$target/Bookmarks.bak"   # the browser's own stale copy must not win
     printf '      Open %s to see them.\n' "$process"
   done
-  (( found )) || printf '  No saved bookmarks. Run ./backups.sh collect on a machine that has them.\n'
+  (( found )) || printf '  No saved bookmarks. Run ./backup.sh collect on a machine that has them.\n'
 
   # Extensions cannot be installed for you; show where the list is.
   local list
@@ -429,7 +429,7 @@ apply() {
       fi
     done < "$out/repositories.tsv"
     if (( missing == 0 )); then printf '  Every saved repository is already here.\n'
-    elif [[ "$clone_repos" != true ]]; then printf '  Clone them with: ./backups.sh apply --clone-repos\n'; fi
+    elif [[ "$clone_repos" != true ]]; then printf '  Clone them with: ./backup.sh apply --clone-repos\n'; fi
   else
     printf '  No repository list saved for %s machines.\n' "$kind"
   fi
@@ -571,9 +571,9 @@ prepare() {
   else
     prepare_linux "$device"
   fi
-  [[ -d "$prepared" && -w "$prepared" ]] || die "The drive was formatted but is not mounted where expected. Unplug it, plug it back in, and run: ./backups.sh status" 1
+  [[ -d "$prepared" && -w "$prepared" ]] || die "The drive was formatted but is not mounted where expected. Unplug it, plug it back in, and run: ./backup.sh status" 1
   mkdir -p "$prepared/$folder"
-  printf '\nReady: %s is mounted at %s with an empty %s folder.\nNext: ./backups.sh save --drive "%s"\n' "$device" "$prepared" "$folder" "$prepared"
+  printf '\nReady: %s is mounted at %s with an empty %s folder.\nNext: ./backup.sh save --drive "%s"\n' "$device" "$prepared" "$folder" "$prepared"
 }
 
 # prepare_linux DISK: unmount, wipe, partition, format, and mount it again.
@@ -769,7 +769,7 @@ collect() {
   cat > "$home_dir/START-HERE.md" <<START
 # Start here on a new machine
 
-Written by \`backups.sh collect\` on $today. It is rewritten on every
+Written by \`backup.sh collect\` on $today. It is rewritten on every
 collect, so edit the script, not this file.
 
 1. Install Git, and on Linux make sure you are in a terminal on the desktop.
@@ -797,12 +797,12 @@ collect, so edit the script, not this file.
 
 5. Bring this folder onto the machine. With the drive plugged in:
 
-       ./backups.sh restore
+       ./backup.sh restore
 
 6. Close the browser, then put the saved settings in place (your bookmarks
    replace the browser's; fonts, SSH and Git settings are filled in):
 
-       ./backups.sh apply
+       ./backup.sh apply
 
 7. Open KeePassXC and choose \`~/Backups/Passwords/Database.kdbx\`.
 
@@ -815,7 +815,7 @@ What is in this folder:
   settings. SSH keys are not kept: step 2 makes a new one.
 - \`Fonts/\`, \`Keyboard/\`, \`Documents/\`, \`Pictures/\`, \`Resume/\`, \`Installers/\`.
 START
-  printf '\nSTART-HERE.md written.\n\nNext: ./backups.sh save\n'
+  printf '\nSTART-HERE.md written.\n\nNext: ./backup.sh save\n'
 }
 
 if [[ "$action" == collect ]]; then
@@ -1026,11 +1026,11 @@ case "$action" in
     [[ -d "$home_dir" ]] || die "Nothing to save: $home_dir does not exist." 4
     failed=0
     for drive in "${drives[@]}"; do
-      copy "$home_dir" "$drive/$folder" "Save to $drive" "./backups.sh restore" || failed=$?
+      copy "$home_dir" "$drive/$folder" "Save to $drive" "./backup.sh restore" || failed=$?
     done
     exit "$failed" ;;
   restore)
     (( ${#drives[@]} == 1 )) || die 'Restore copies from one drive at a time. Choose a single drive.' 2
     [[ -d "${drives[0]}/$folder" ]] || die "No $folder folder on ${drives[0]}." 4
-    copy "${drives[0]}/$folder" "$home_dir" "Restore from ${drives[0]}" "./backups.sh save" ;;
+    copy "${drives[0]}/$folder" "$home_dir" "Restore from ${drives[0]}" "./backup.sh save" ;;
 esac

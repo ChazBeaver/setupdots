@@ -22,9 +22,9 @@ Pi, or other-Linux installation has been verified; evidence so far is fixtures.
 | `./plan.sh --non-interactive --build BUILD` | Preview a build without changing anything. |
 | `./prepare-system.sh` | Omarchy only: run the system update before installing. |
 | `./doctor.sh` | Read-only health check of what was installed. |
-| `./backups.sh collect` | Refresh `~/Backups` from this machine (bookmarks, repository list, SSH and Git settings, fonts). |
-| `./backups.sh apply` | Put those saved settings back onto a machine. |
-| `./backups.sh status`, `save`, `restore` | Copy your private `~/Backups` folder to and from USB drives. |
+| `./backup.sh collect` | Refresh `~/Backups` from this machine (bookmarks, repository list, SSH and Git settings, fonts). |
+| `./backup.sh apply` | Put those saved settings back onto a machine. |
+| `./backup.sh status`, `save`, `restore` | Copy your private `~/Backups` folder to and from USB drives. |
 | `sudo ./scripts/unattended-sudo.sh enable`, `disable`, `status` | Allow or stop password-free sudo for fully unattended installs. |
 | `./test.sh` | Run this repository's own tests. |
 
@@ -252,9 +252,9 @@ contents, and agent skills stay in their owning repositories. The manifest
 describes the desired build; `~/.dotfiles-env.sh` records repositories actually installed on a
 machine. Each repository remains responsible for registering itself there.
 
-## Private data: `backups.sh`
+## Private data: `backup.sh`
 
-`./backups.sh` copies your private `~/Backups` folder to and from USB drives.
+`./backup.sh` copies your private `~/Backups` folder to and from USB drives.
 It is a manual command: the installer never runs it, and nothing from that
 folder is ever stored in this repository.
 
@@ -262,15 +262,15 @@ folder is ever stored in this repository.
 
 | Command | What it does |
 | --- | --- |
-| `./backups.sh` | Print the short menu of commands, in the order they are used (also `help`, `-h`, `--help`). |
-| `./backups.sh help COMMAND` | Explain one command in full: its options, warnings, and what it changes (also `COMMAND --help`). |
-| `./backups.sh help all` | Print every command's explanation, the exit codes, and the safety notes. |
-| `./backups.sh prepare` | **Erase** one USB drive and format it for backups: one exFAT partition labelled `BACKUP` with an empty `Backups` folder, ready for `save`. |
-| `./backups.sh collect` | Refresh `~/Backups` from this machine: bookmarks, extension list, repository list, Git identity, SSH settings, fonts, keyboard firmware, and a start page. Needs no drive. |
-| `./backups.sh status` | List the drives found, their size and free space, and how many files differ in each direction. Changes nothing. |
-| `./backups.sh save` | Copy `~/Backups` to a USB drive. |
-| `./backups.sh restore` | Copy one USB drive's files to `~/Backups`, creating the folder if it does not exist. |
-| `./backups.sh apply` | Put what `collect` saved back onto this machine: bookmarks, fonts, Git identity files, SSH settings, and (when asked) repositories. Needs no drive. |
+| `./backup.sh` | Print the short menu of commands, in the order they are used (also `help`, `-h`, `--help`). |
+| `./backup.sh help COMMAND` | Explain one command in full: its options, warnings, and what it changes (also `COMMAND --help`). |
+| `./backup.sh help all` | Print every command's explanation, the exit codes, and the safety notes. |
+| `./backup.sh prepare` | **Erase** one USB drive and format it for backups: one exFAT partition labelled `BACKUP` with an empty `Backups` folder, ready for `save`. |
+| `./backup.sh collect` | Refresh `~/Backups` from this machine: bookmarks, extension list, repository list, Git identity, SSH settings, fonts, keyboard firmware, and a start page. Needs no drive. |
+| `./backup.sh status` | List the drives found, their size and free space, and how many files differ in each direction. Changes nothing. |
+| `./backup.sh save` | Copy `~/Backups` to a USB drive. |
+| `./backup.sh restore` | Copy one USB drive's files to `~/Backups`, creating the folder if it does not exist. |
+| `./backup.sh apply` | Put what `collect` saved back onto this machine: bookmarks, fonts, Git identity files, SSH settings, and (when asked) repositories. Needs no drive. |
 
 ### Options
 
@@ -288,7 +288,7 @@ folder is ever stored in this repository.
 
 ### What `collect` gathers
 
-Run `./backups.sh collect` before `save`. It reads from this machine and writes
+Run `./backup.sh collect` before `save`. It reads from this machine and writes
 only inside `~/Backups`, replacing only files it generated itself.
 
 | Goes to | What |
@@ -315,7 +315,7 @@ wins; nothing is kept per machine name.
 
 ### What `apply` does
 
-Run `./backups.sh apply` on a machine after `restore`. It asks once, then
+Run `./backup.sh apply` on a machine after `restore`. It asks once, then
 replaces the browser's bookmarks with the saved ones and, for everything else,
 fills in what is missing and leaves alone anything already there.
 
@@ -350,7 +350,7 @@ fills in what is missing and leaves alone anything already there.
 
 ### A clean copy with `--mirror`
 
-`./backups.sh save --mirror` (or `restore --mirror`) makes the destination
+`./backup.sh save --mirror` (or `restore --mirror`) makes the destination
 identical to the source. It copies first, then lists the files that exist only
 at the destination and deletes them.
 
@@ -365,7 +365,7 @@ at the destination and deletes them.
 
 ### Preparing a new drive with `prepare`
 
-`./backups.sh prepare` turns a USB drive into a backup drive, so you do not
+`./backup.sh prepare` turns a USB drive into a backup drive, so you do not
 have to remember `lsblk`, `wipefs`, `sfdisk`, and `mkfs.exfat`:
 
 1. It lists only USB drives that are safe to erase. Internal disks, any drive
