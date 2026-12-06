@@ -15,7 +15,7 @@ manual and never part of configuration success.
 
 ## Decision
 
-Setupdots ships `backups.sh`, a manual command with three actions: `status`,
+Setupdots ships `backup.sh`, a manual command with three original actions: `status`,
 `save` (`~/Backups` to a USB drive), and `restore` (one drive to `~/Backups`,
 creating it). With several drives plugged in it lists them and the user picks
 by number, so nothing is written to a drive that merely happens to be mounted. It is run only when the user types it.

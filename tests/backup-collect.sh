@@ -9,6 +9,7 @@ trap 'rm -rf -- "$fixture"' EXIT
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 home="$fixture/home"; backups="$fixture/Backups"
 export SETUPDOTS_COLLECT_HOME="$home" SETUPDOTS_BACKUPS_DIR="$backups" GIT_CONFIG_GLOBAL="$fixture/gitconfig" GIT_CONFIG_NOSYSTEM=1
+export SETUPDOTS_SYSTEM_ROOT="$fixture/system"
 printf '[user]\n\tname = Fixture Person\n\temail = fixture@example.invalid\n' > "$GIT_CONFIG_GLOBAL"
 
 profile="$home/.config/chromium/Default"
@@ -63,6 +64,9 @@ grep -Fxq $'user.email\tfixture@example.invalid' "$machine/git-identity.txt" || 
 # Fonts, firmware, the layout note, and the start page.
 [[ -f "$backups/Fonts/Custom/Example.ttf" && -f "$backups/Keyboard/firmware/zsa_voyager_layout.bin" && -f "$backups/Keyboard/layout.txt" ]] || fail 'fonts, firmware, or the layout note are missing'
 grep -q 'git clone' "$backups/START-HERE.md" && grep -q 'backup.sh restore' "$backups/START-HERE.md" || fail 'the start page lacks the clone or restore step'
+for command in './prepare-system.sh' './install.sh omarchy-full --system-ready' './backup.sh restore' './backup.sh apply'; do
+  grep -Fxq "       $command" "$backups/START-HERE.md" || fail "start page is missing $command"
+done
 # Nothing in the source was changed.
 [[ -f "$home/.ssh/id_open" && -f "$profile/Bookmarks" && -z "$(git -C "$home/Projects/home/example" status --short)" ]] || fail 'collect changed the source'
 
@@ -137,6 +141,35 @@ grep -q 'was local only' "$fixture/output" || fail 'the repository without a rem
 # A browser that has never been opened still gets the bookmarks.
 SETUPDOTS_COLLECT_HOME="$fixture/bare-home" PATH="$fixture/stubs:$PATH" run 0 apply --yes
 cmp -s "$backups/Browser/bookmarks-chromium-default.json" "$fixture/bare-home/.config/chromium/Default/Bookmarks" || fail 'bookmarks were not installed for a browser that has not been opened yet'
+[[ ! -e "$new/.config/google-chrome" ]] || fail 'a Chrome profile was created outside Omarchy'
+
+# Omarchy shares a lone Default export, in either direction. Each target
+# still uses its own process guard, and two separate exports take precedence.
+mkdir -p "$SETUPDOTS_SYSTEM_ROOT/usr/share/omarchy/default/hypr"
+touch "$SETUPDOTS_SYSTEM_ROOT/usr/share/omarchy/default/hypr/bootstrap.lua"
+chromium_export="$backups/Browser/bookmarks-chromium-default.json"
+chrome_export="$backups/Browser/bookmarks-google-chrome-default.json"
+chrome_target="$new/.config/google-chrome/Default/Bookmarks"
+chromium_target="$new/.config/chromium/Default/Bookmarks"
+printf '#!/bin/sh\n[ "$2" = chrome ] && [ -e "%s/running" ]\n' "$fixture" > "$fixture/stubs/pgrep"
+touch "$fixture/running" "$fixture/stuck"
+apply 0 --yes
+[[ ! -e "$chrome_target" ]] && grep -Fxq -- '-TERM -x chrome' "$fixture/pkill.log" || fail 'cross-browser restore ignored a running Chrome'
+rm "$fixture/running" "$fixture/stuck"
+apply 0 --yes
+cmp -s "$chromium_export" "$chrome_target" || fail 'Chrome did not receive the Chromium export'
+sed 's/Tracker/Another bookmark/g' "$chromium_export" > "$chrome_export"
+apply 0 --yes
+cmp -s "$chrome_export" "$chrome_target" && cmp -s "$chromium_export" "$chromium_target" || fail 'one default export overwrote the other'
+rm "$chromium_export"
+apply 0 --yes
+cmp -s "$chrome_export" "$chromium_target" || fail 'Chromium did not receive the Chrome export'
+printf 'encrypted fixture\n' > "$new/.config/chromium/Default/EncryptedBookmarks2"
+cp "$html" "${chrome_export%.json}.html"
+rm "$chromium_target"
+apply 0 --yes
+[[ ! -e "$chromium_target" ]] || fail 'an encrypted profile received an ineffective plaintext replacement'
+grep -Fq "Choose ${chrome_export%.json}.html" "$fixture/output" || fail 'missing HTML import direction for encrypted bookmarks'
 
 # A machine with none of it still succeeds and says so.
 SETUPDOTS_COLLECT_HOME="$fixture/empty-home" SETUPDOTS_BACKUPS_DIR="$fixture/Backups2" run 0 collect

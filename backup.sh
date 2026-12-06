@@ -162,6 +162,9 @@ once, then:
                 known hosts added without duplicates
   repositories  missing ones listed; --clone-repos clones them
 
+On Omarchy, if only Chrome or Chromium has a saved Default profile, its
+local bookmarks are restored to both browsers. If both have a backup,
+each gets its own. For an encrypted local profile, use the HTML import.
 Everything except bookmarks only fills in what is missing.
 TOPIC
     ;;
@@ -341,6 +344,53 @@ browser_name() {
   esac
 }
 
+# Restore one saved file into the chosen browser and profile.
+apply_bookmarks() {
+  local saved="$1" label="$2" target process
+  target="$(browser_dir "$label")" || { printf '  %s: unknown browser, skipped\n' "$label"; return 0; }
+  process="$(browser_process "$(browser_name "$label")")"
+  if [[ -f "$target/EncryptedBookmarks2" ]]; then
+    printf '  %s: this profile uses encrypted local bookmarks. Use Import bookmarks in its bookmark manager.\n' "$label"
+    if [[ -f "${saved%.json}.html" ]]; then
+      printf '      Choose %s\n' "${saved%.json}.html"
+    else
+      printf '      Export HTML from the source browser first.\n'
+    fi
+    return 0
+  fi
+  if [[ -f "$target/Bookmarks" ]] && cmp -s "$saved" "$target/Bookmarks"; then
+    printf '  %s: already the same as the saved bookmarks; nothing to do.\n' "$label"
+    return 0
+  fi
+  if pgrep -x "$process" >/dev/null 2>&1; then
+    printf '  %s: %s is still running (its web apps, such as Gmail, keep it running\n      after its windows are closed). It must be closed to change its bookmarks.\n' "$label" "$process"
+    if ! confirm "  Close $process now? Its windows and web apps will close."; then
+      printf '  %s: skipped; nothing was changed.\n' "$label"
+      return 0
+    fi
+    if ! close_browser "$process"; then
+      printf '  %s: %s did not close. Quit it, then run apply again.\n' "$label" "$process"
+      return 0
+    fi
+    printf '  %s closed.\n' "$process"
+  fi
+  # The saved bookmarks are the single source of truth: they replace
+  # whatever is here. The previous file is kept once, beside the new one.
+  mkdir -p "$target"
+  if [[ -f "$target/Bookmarks" ]]; then
+    cp -p "$target/Bookmarks" "$target/Bookmarks.before-apply"
+    printf '  %s: previous bookmarks kept as Bookmarks.before-apply.\n' "$label"
+  fi
+  local pending
+  pending="$(mktemp "$target/.Bookmarks.XXXXXX")"
+  if ! cat "$saved" > "$pending" || ! mv -f -- "$pending" "$target/Bookmarks"; then
+    rm -f -- "$pending"
+    die "Could not install the bookmarks for $label." 1
+  fi
+  rm -f -- "$target/Bookmarks.bak"   # the browser's own stale copy must not win
+  printf '  %s: saved bookmarks installed. Open %s to see them.\n' "$label" "$process"
+}
+
 # ------------------------------------------------------------------ apply
 # Put what collect saved back onto this machine. Saved bookmarks replace the
 # browser's (they are the single source of truth); everything else only fills
@@ -352,45 +402,28 @@ apply() {
   today="$(date +%Y-%m-%d)"
   [[ -d "$home_dir" ]] || die "Nothing to apply: $home_dir does not exist. Run ./backup.sh restore first." 4
   printf 'Applying %s to this machine (%s)\n' "$home_dir" "$kind"
-  confirm 'Fill in what is missing on this machine?' || { printf 'Nothing was changed.\n'; return 0; }
+  confirm 'Replace local bookmarks with the saved copies and fill in missing settings?' || { printf 'Nothing was changed.\n'; return 0; }
 
-  # Bookmarks: exact copy into an empty profile; otherwise only when asked.
+  # Each export goes to its own profile first.
   printf '\nBookmarks\n'
-  local saved label target process found=0
+  local saved label peer found=0
   for saved in "$home_dir"/Browser/bookmarks-*.json; do
     [[ -f "$saved" ]] || continue
     found=1
     label="$(basename "$saved" .json)"; label="${label#bookmarks-}"
-    target="$(browser_dir "$label")" || { printf '  %s: unknown browser, skipped\n' "$label"; continue; }
-    process="$(browser_process "$(browser_name "$label")")"
-    if [[ -f "$target/Bookmarks" ]] && cmp -s "$saved" "$target/Bookmarks"; then
-      printf '  %s: already the same as the saved bookmarks; nothing to do.\n' "$label"
-      continue
+    apply_bookmarks "$saved" "$label"
+
+    # Older Omarchy backups may have only one of the two default profiles.
+    [[ "$kind" == omarchy ]] || continue
+    case "$label" in
+      chromium-default) peer=google-chrome-default ;;
+      google-chrome-default) peer=chromium-default ;;
+      *) continue ;;
+    esac
+    if [[ ! -f "$home_dir/Browser/bookmarks-$peer.json" ]]; then
+      printf '  Using %s for %s as well.\n' "$label" "$peer"
+      apply_bookmarks "$saved" "$peer"
     fi
-    if pgrep -x "$process" >/dev/null 2>&1; then
-      printf '  %s: %s is still running (its web apps, such as Gmail, keep it running\n      after its windows are closed). It must be closed to change its bookmarks.\n' "$label" "$process"
-      if ! confirm "  Close $process now? Its windows and web apps will close."; then
-        printf '  %s: skipped; nothing was changed.\n' "$label"
-        continue
-      fi
-      if ! close_browser "$process"; then
-        printf '  %s: %s did not close. Quit it, then run apply again.\n' "$label" "$process"
-        continue
-      fi
-      printf '  %s closed.\n' "$process"
-    fi
-    # The saved bookmarks are the single source of truth: they replace
-    # whatever is here. The previous file is kept once, beside the new one.
-    mkdir -p "$target"
-    if [[ -f "$target/Bookmarks" ]] && grep -q '"type": *"url"' "$target/Bookmarks"; then
-      cp -p "$target/Bookmarks" "$target/Bookmarks.before-apply"
-      printf '  %s: replaced with the saved bookmarks (the previous ones are kept as Bookmarks.before-apply).\n' "$label"
-    else
-      printf '  %s: saved bookmarks installed.\n' "$label"
-    fi
-    cp -p "$saved" "$target/Bookmarks"
-    rm -f -- "$target/Bookmarks.bak"   # the browser's own stale copy must not win
-    printf '      Open %s to see them.\n' "$process"
   done
   (( found )) || printf '  No saved bookmarks. Run ./backup.sh collect on a machine that has them.\n'
 
@@ -994,42 +1027,76 @@ collect() {
   local origin
   origin="$(git -C "$script_dir" config --get remote.origin.url 2>/dev/null || true)"
   cat > "$home_dir/START-HERE.md" <<START
-# Start here on a new machine
+# Set up a fresh Omarchy desktop with the full build
 
-Written by \`backup.sh collect\` on $today. It is rewritten on every
-collect, so edit the script, not this file.
+Start after installing Omarchy and signing in to the desktop. Keep the backup
+USB drive handy. Setupdots refreshes this guide when you run \`./backup.sh collect\`.
 
 1. Install Git, and on Linux make sure you are in a terminal on the desktop.
-2. Create an SSH key for this machine and add it to your GitHub account:
+2. Create an SSH key for this machine. The second command prints the public
+   key to add to your GitHub account.
 
        ssh-keygen -t ed25519
        cat ~/.ssh/id_ed25519.pub
 
-   Paste that line at https://github.com/settings/keys, then check it works:
+   Paste that line at https://github.com/settings/keys. Check that GitHub's
+   greeting names your account.
 
        ssh -T git@github.com
 
-3. Clone Setupdots:
+3. Create the projects directory, download Setupdots into it, then enter
+   the checkout. Run the remaining setup and backup commands from there.
 
        mkdir -p ~/Projects/home
        git clone ${origin:-<your setupdots repository URL>} ~/Projects/home/setupdots
        cd ~/Projects/home/setupdots
 
-4. See what you can install, then install it:
+4. For a fresh Omarchy installation, update the system from a desktop terminal.
 
-       ./install.sh list
-       ./install.sh BUILD
+       ./prepare-system.sh
 
-   On Omarchy run \`./prepare-system.sh\` first and add \`--system-ready\`.
+   Complete any requested restart, return to the checkout and install the
+   full build. This installs Appdots for your applications and shell, then
+   Hyprdots for your personal desktop and keyboard shortcuts.
+   Appdots installs zsh and sets it as your login shell using the build's
+   sudo authorization. The new shell takes effect at your next login.
 
-5. Bring this folder onto the machine. With the drive plugged in:
+       cd ~/Projects/home/setupdots
+       ./install.sh omarchy-full --system-ready
+
+   If you also want the Purple Jellyfish theme and gapless windows on first
+   setup, add \`--initialize\` to that install command. Wait for
+   **Installation complete**. If it reports **Installation incomplete**,
+   use the recovery steps at the end of this guide.
+
+   On macOS or another Linux distribution, run \`./install.sh list\` and
+   install a listed build, for example \`./install.sh homelab-lite\`.
+
+5. **Restore from USB to this machine.** Plug in the backup drive. This
+   command previews the copy, then copies new or updated files from the
+   drive's \`Backups/\` folder into \`~/Backups/\` under your home directory.
 
        ./backup.sh restore
 
-6. Close the browser, then put the saved settings in place (your bookmarks
-   replace the browser's; fonts, SSH and Git settings are filled in):
+6. **Apply the local backup to your applications.** Once the copy finishes,
+   you can eject the USB drive. Quit Google Chrome, Chromium, and their web
+   apps. This command reads \`~/Backups/\`, replaces local browser bookmarks
+   with the saved ones, installs saved user fonts, and fills in missing Git
+   identity and SSH settings. Hyprdots supplies the desktop bindings in step 4.
 
        ./backup.sh apply
+
+   On Omarchy, a single default-profile backup from Chromium or Google Chrome
+   supplies the local bookmarks for both browsers. When both have a saved
+   default profile, each gets its own. Open each browser and press Ctrl+Shift+O
+   to check its bookmarks.
+
+   For encrypted local bookmarks, or to import by hand into another profile,
+   open the destination profile, press Ctrl+Shift+O and
+   choose **Import bookmarks** from the bookmark manager's menu. Select the
+   matching HTML export in \`~/Backups/Browser/\` (for example,
+   \`bookmarks-chromium-default.html\`). The same file works in both browsers.
+   Import once per profile that needs it. Importing adds to existing bookmarks.
 
 7. Open KeePassXC and choose \`~/Backups/Passwords/Database.kdbx\`.
 
@@ -1041,6 +1108,41 @@ What is in this folder:
   repositories and where to clone them from, the Git identity, and the SSH
   settings. SSH keys are not kept: step 2 makes a new one.
 - \`Fonts/\`, \`Keyboard/\`, \`Documents/\`, \`Pictures/\`, \`Resume/\`, \`Installers/\`.
+
+## Finish or refresh the Omarchy desktop
+
+Run these commands in a terminal inside the signed-in Omarchy desktop.
+
+**If installation was incomplete:** open the \`output.log\` path printed by
+the installer and look for the first failed stage. If Hyprdots says
+**blocked by appdots**, look earlier in the log for the Appdots failure.
+After correcting the reported problem, retry the full build from the checkout
+(with \`--initialize\` if you chose it above). Setupdots rechecks the login
+shell through Appdots and installs the components that were blocked.
+
+    cd ~/Projects/home/setupdots
+    ./install.sh omarchy-full --system-ready
+
+**After a completed install:** the installer already loads your settings.
+To reapply them after an edit or when the desktop looks stale, run these
+commands in order. Open a new terminal afterward to load your shell settings.
+
+    ~/Projects/home/appdots/sync.sh     # Relink the selected application and shell configs.
+    ~/Projects/home/hyprdots/sync.sh    # Relink the desktop configs and reload Hyprland and the Omarchy shell.
+
+**Check the opacity shortcut.** Reload Hyprland's Lua config, check for
+configuration errors, and look for the personal binding in the running session.
+
+    hyprctl reload
+    hyprctl configerrors
+    hyprctl binds | grep -F 'Cycle visual mode'
+
+A clean config prints no errors. The last command should print the binding
+description. Press **Super+Backspace** to cycle through transparent, blurred,
+and opaque windows. To check the installation across all selected repositories,
+run the read-only doctor from Setupdots.
+
+    ~/Projects/home/setupdots/doctor.sh
 START
   printf '\nSTART-HERE.md written.\n\nNext: ./backup.sh save\n'
 }

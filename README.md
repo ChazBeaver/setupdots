@@ -34,12 +34,17 @@ Each is described below.
 ## Quick start
 
 1. Clone Setupdots into `~/Projects/home/setupdots`.
-2. Run `./install.sh list` to see the builds.
-3. On Omarchy only: run `./prepare-system.sh` first, then add `--system-ready`
-   to the install command.
-4. Run `./install.sh BUILD`, for example `omarchy-full`, `macos-full`,
-   `homelab-lite`, or `homelab-devops`. It clones each repository, runs its
-   `./install.sh`, and finishes with the doctors.
+2. Open a terminal in that directory. On a fresh Omarchy desktop, run
+   `./prepare-system.sh` and complete any requested restart.
+3. Return to the checkout and run `./install.sh omarchy-full --system-ready`
+   for the full Omarchy build. Appdots installs zsh, sets it as the login
+   shell, and verifies the account setting before Hyprdots runs. Start a
+   new login session to use it. On macOS or another Linux distribution, use
+   `./install.sh list` to choose a build, then run it, for example
+   `./install.sh macos-full` or `./install.sh homelab-lite`.
+4. If you have a backup drive, plug it in and run `./backup.sh restore`.
+   Quit your browsers and run `./backup.sh apply` to restore local bookmarks
+   and fill in missing settings.
 
 - **Preview first:** `./plan.sh --non-interactive --build BUILD` changes nothing.
 - **Fully unattended:** add `--non-interactive`. It never prompts, so sudo must
@@ -325,12 +330,16 @@ fills in what is missing and leaves alone anything already there.
 
 | Item | What happens |
 | --- | --- |
-| Bookmarks | The saved bookmarks are the single source of truth: they replace whatever the browser has. The previous file is kept once as `Bookmarks.before-apply` in the profile. The browser must be closed to change them. Omarchy's web apps (Gmail and the like) run inside Chromium, so it keeps running after its windows close; `apply` offers to close it for you (`--yes` closes it without asking). If the bookmarks already match, the browser is left alone. Run `collect` regularly so the saved copy stays current. |
+| Bookmarks | Each saved profile replaces that profile's local bookmarks. On Omarchy, if only one default profile was saved for Google Chrome and Chromium, both browsers receive it. If both were saved, each gets its own. The previous local file is kept as `Bookmarks.before-apply` in the profile. When a change is needed, `apply` offers to close the browser and its web apps (`--yes` accepts). |
 | Extensions | Cannot be installed for you; the saved list and its links are pointed out. |
 | Fonts | Copied into `~/.local/share/fonts` and the font cache refreshed. |
 | Git identity files | `~/.gitconfig.home` and `.work` installed only if missing. |
 | SSH | `~/.ssh/config` installed only if missing; saved known hosts added without duplicates. No keys. |
 | Repositories | Missing ones are listed with their URLs; `--clone-repos` clones them. |
+
+For a profile with encrypted local bookmarks, `apply` points you to the
+HTML import. Open that profile in Chrome or Chromium, press Ctrl+Shift+O,
+and choose **Import bookmarks** from the bookmark manager's menu.
 
 ### How it behaves
 
