@@ -451,8 +451,9 @@ the production machine merely to test implementation.
 
 ## Open decisions
 
-1. **Font scope:** all monospace contexts (recommended), proportional app UI as
-   well, or app UI plus website text? Preserve icon/emoji/language fallbacks.
+1. **Font scope:** resolved 2026-12-06: monospace contexts only, Linux only.
+   Hyprdots owns it; see Hyprdots' ADR-0002 and
+   [font convergence brief](../../../hyprdots/docs/plans/font-convergence.md).
 2. **Future identity input:** how should the still-planned owner Git identity
    workflow receive local values? It is not part of this installer milestone.
 

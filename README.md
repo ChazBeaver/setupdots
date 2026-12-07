@@ -449,6 +449,6 @@ implementation.
 
 The [implementation brief](docs/plans/new-machine-install.md) records Jellyfish,
 FiraCode, keyboard flashing access, safe package upgrades, and local Git
-identities. The breadth of FiraCode selection remains to be settled before its
-dependent desktop behavior is implemented. Initial appearance is now explicitly
+identities. FiraCode applies to monospace contexts on Omarchy Linux only and is
+owned by Hyprdots (its font convergence brief). Initial appearance is now explicitly
 a one-time Setupdots responsibility.
